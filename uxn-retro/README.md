@@ -1,15 +1,16 @@
-# uxn-retro: Uxn / Varvara emulators for the Atari ST and the Amiga
+# uxn-retro: Uxn / Varvara emulators for the Atari ST, the Amiga and PC DOS
 
 **uxn-retro is a set of emulators (virtual machines) for the [Uxn / Varvara](https://wiki.xxiivv.com/site/uxntal.html) platform that run natively on 16-bit retro computers**, over one shared C core:
 
 - **uxntari, for the Atari ST** (and STe, TT, Falcon in compatible modes): `UXN.PRG`, built with `m68k-atari-mint-gcc`. Run Uxntal ROMs (`.rom`) on real Atari hardware or in an emulator such as Hatari.
 - **UXN.AMI, for the Amiga** (OCS or later, AmigaOS 2.0 or later): built with `m68k-amigaos-gcc`.
+- **UXN.EXE, for PC DOS** (386 or later, VGA): built with DJGPP, see the DOS section.
 
 Both follow the current Uxn/Varvara specification (same behaviour as the uxn11 reference emulator).
 
 Keywords: uxn, varvara, uxntal, emulator, virtual machine, Atari ST, uxntari, Amiga, 68000, TOS, EmuTOS, Hatari, Amiberry.
 
-The machine-independent part (CPU, devices, sprite renderer) lives in `core/`. Each machine only has a small frontend: `atari/` and `amiga/`. A DOS/VGA frontend is planned on the same core (see `PORTAGES.md`).
+The machine-independent part (CPU, devices, sprite renderer) lives in `core/`. Each machine only has a small frontend: `atari/`, `amiga/` and `dos/`.
 
 ![Noodle running under uxntari, in Hatari](screenshot.png)
 
@@ -17,6 +18,7 @@ The machine-independent part (CPU, devices, sprite renderer) lives in `core/`. E
 
     make               # builds UXN.PRG (Atari ST)
     make amiga         # builds UXN.AMI (Amiga, needs m68k-amigaos-gcc, see AMIGA_BIN in the Makefile)
+    make dos           # builds UXN.EXE (PC DOS, needs the DJGPP cross compiler, see DJGPP_BIN in the Makefile)
     make host-test     # core, devices and video against uxn11, on the host
     make audio-test    # audio against the old uxn reference code
 
@@ -84,14 +86,25 @@ Sound: Varvara samples are played by Paula DMA. A single-cycle note is resampled
 
 Checked in Amiberry (68000, OCS, Kickstart 3.1, no Workbench, with both 2 MB chip RAM and a stock A500 map of 512K chip + 512K slow) with the screen demo, Noodle, a mouse and keyboard test ROM, and a recorded audio test (a 440 Hz note came out at 440 Hz with the expected envelope and duration). The calendar code behind the datetime device was compared with Python's `datetime` on 40000 days. Not checked: real hardware, Kickstart 2.0, NTSC, AGA/RTG, joystick; the ASL requester was checked only with the `asl.library` of a Workbench 2.1 disk on Kickstart 3.1 (it lists the ROMs and starts the chosen one), the 640x256 mode on screen, and speed: on an emulated 7 MHz 68000 Noodle takes tens of seconds to fill its canvas, so heavy ROMs will be slow.
 
+## PC DOS
+
+`UXN.EXE` (DJGPP, 32-bit protected mode) runs from a DOS prompt or DOSBox; a DJGPP program needs a DPMI host, so keep `CWSDPMI.EXE` next to it (the disk image has it). `UXN [-l] [rom.rom [args]]`: without a ROM, a text menu lists the `.ROM` files of the folder (Up/Down, Return, Esc).
+
+- Video: VGA mode 12h, 640x480 (default), or 0Dh, 320x200 with `-l`. Varvara colours are the first 4 palette entries; the core draws into RAM planes and only the changed lines are copied to the VGA planes 0 and 1 each frame. 60 frames per second (timed with `uclock`).
+- Keyboard: arrows, Ctrl = A, Alt = B, Shift = Select, F1 = Start, F10 = quit the ROM. Characters come from the BIOS buffer (so your DOS keyboard layout applies). Mouse: INT 33h driver, left, middle and right buttons.
+- Sound: Sound Blaster (8-bit mono, 21.7 kHz, `BLASTER` variable, default A220 D1), the four voices mixed by the frontend from the note data; no IRQ is used, the DMA position is polled.
+- Checked in DOSBox (SB16, under Xvfb): the text menu (Return runs the chosen ROM), `XO.ROM` and `BREAKOUT.ROM` in 640x480, `XO.ROM` with `-l` in 320x200, palette, keyboard (arrows, Ctrl, F10 back to the prompt), mouse pointer and click, and sound (a tone came out of the Sound Blaster at about 250 Hz before I corrected the DSP rate to its real 21739 Hz; the pitch was not measured again afterwards). The host test suite covers the 640x480 and 320x200 plane layouts against uxn11. Not checked: real hardware, a real 386, other sound cards, running under a Windows DOS box.
+
 ## Disk images
 
-`make disks` (needs `mtools` and `python3`; run `make UXN.PRG UXN.AMI` first, done by the target) builds two floppy images in `dist/`, ready to attach to a release:
+`make disks` (needs `mtools` and `python3`; it builds `UXN.PRG`, `UXN.AMI` and `UXN.EXE` first, and takes `CWSDPMI.EXE` from `CWSDPMI_DIR`) builds three floppy images in `dist/`, ready to attach to a release:
 
 - `UXN-ST.st`: 720 KB Atari ST disk. `UXN.PRG` is in `AUTO`, so booting the disk starts the ROM selector; it is also in the root for the desktop. Checked in Hatari with TOS 1.04: it boots to the selector and runs `XO.ROM`.
 - `UXN-AMIGA.adf`: bootable 880 KB OFS disk (Kickstart 2.0 or later, no Workbench needed). Its `S/Startup-sequence` runs the ROMs one after the other; Right Amiga + Q goes to the next one. Checked in Amiberry (Kickstart 3.1): it boots and runs `XO.ROM`. The ADF is written by `tools/mkadf.py`, a small dependency-free OFS writer; its contents were read back with `unadf` and the boot block checksum matches the one of a real Workbench disk.
 
-Both contain `UXN.PRG` or `UXN.AMI`, the licence files and three ROMs from this repository (`xo`, `xo5`, `defender`), plus a short readme.
+- `UXN-DOS.img`: 1.44 MB FAT12 disk, not bootable: start a DOS (or `imgmount a UXN-DOS.img -t floppy` in DOSBox) and run `UXN`. It holds `UXN.EXE`, `CWSDPMI.EXE` (unmodified, with its documentation, as its licence requires) and the ROMs. Checked in DOSBox: `BREAKOUT.ROM` runs from the mounted image.
+
+All three contain the program, the licence files and four ROMs from this repository (`xo`, `xo5`, `defender` and `breakout`), plus a short readme.
 
 ## Limits (Atari ST)
 
@@ -106,6 +119,7 @@ Both contain `UXN.PRG` or `UXN.AMI`, the licence files and three ROMs from this 
 - `core/`: machine-independent code, shared by all ports. `uxn.c`: the core. `dev.c`: system, console, controller, mouse, datetime. `vid.c`: screen device and bitplane renderer (the plane layout is a parameter: interleaved for the ST, separate planes for the Amiga). `file.c`: file device. `audio.c`: audio model.
 - `atari/st.c`: the ST frontend (video mode, palette, keyboard, IKBD mouse, YM2149, ROM selector, frame loop).
 - `amiga/amiga.c`: the Amiga frontend (Intuition screen, keyboard, mouse, joystick, Paula audio, ASL file requester).
+- `dos/dos.c`: the DOS frontend (VGA planes, IRQ1 keyboard, INT 33h mouse, Sound Blaster mixer, ROM menu).
 - `tests/`: host test suite, including a check of the separate-plane renderer against uxn11.
 - `PORTAGES.md`: notes (in French) on other targets: Amiga, SNES and others.
 

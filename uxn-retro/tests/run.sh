@@ -75,8 +75,8 @@ while [ $i -le 20 ]; do
 done
 [ $bad -eq 0 ] && echo "ok    20 roms aleatoires (basse resolution)" || fails=$((fails+1))
 
-# plans separes (Amiga) : memes images que la reference, PAL 640x256, 320x256 et entrelace 640x512
-for geom in "640 256" "320 256" "640 512"; do
+# plans separes (Amiga, DOS) : memes images que la reference, PAL 640x256, 320x256, entrelace 640x512, VGA 640x480 et 320x200
+for geom in "640 256" "320 256" "640 512" "640 480" "320 200"; do
     set -- $geom
     i=1
     bad=0

@@ -15,6 +15,16 @@ AMIGA_FLAGS = -O2 -m68000 -noixemul -Wall -Wextra -Wno-unused-value -std=gnu99 -
 UXN.PRG: atari/st.c $(CORE) $(HDR)
 	$(CC) $(CFLAGS) -s -o $@ atari/st.c $(CORE)
 
+# PC DOS : DJGPP (cross-compilateur i586-pc-msdosdjgpp), VGA 640x480 plans 0 et 1
+DJGPP_BIN ?= /opt/djgpp-x/djgpp/bin
+DOS_CC = $(DJGPP_BIN)/i586-pc-msdosdjgpp-gcc
+DOS_FLAGS = -O2 -march=i386 -mtune=i486 -Wall -Wextra -std=gnu99 -Icore -DVID_BYTES=76800 -DVID_MAXROWS=480
+dos: UXN.EXE
+
+UXN.EXE: dos/dos.c $(CORE) $(HDR)
+	$(DOS_CC) $(DOS_FLAGS) -s -o uxndos.exe dos/dos.c $(CORE)
+	mv -f uxndos.exe $@
+
 amiga: UXN.AMI
 
 UXN.AMI: amiga/amiga.c $(CORE) $(HDR)
@@ -25,7 +35,7 @@ amiga-run: UXN.AMI
 	amiga/run.sh $(ROM) $(if $(HIRES),-h)
 
 # Images de disquette pour une release : dist/UXN-ST.st et dist/UXN-AMIGA.adf (mtools, python3)
-disks: UXN.PRG UXN.AMI
+disks: UXN.PRG UXN.AMI UXN.EXE
 	tools/mkdisks.sh
 
 host-test:
@@ -35,5 +45,5 @@ audio-test:
 	tests/audio.sh
 
 clean:
-	rm -f UXN.PRG UXN.AMI
+	rm -f UXN.PRG UXN.AMI UXN.EXE UXN.exe uxndos.exe
 	rm -rf dist

@@ -9,6 +9,8 @@ Petits projets autour de la plateforme [Varvara/Uxn](https://wiki.xxiivv.com/sit
 | [`xo/`](xo/) | Morpion 3×3 et 5×5 contre l'ordinateur (Uxntal) |
 | [`defender/`](defender/) | Shoot'em up horizontal (Uxntal) |
 | [`uxn-retro/`](uxn-retro/) | Émulateurs (machines virtuelles) Uxn/Varvara pour ordinateurs 16 bits rétro, en C, sur un cœur commun : **uxntari, pour Atari ST** (`UXN.PRG` fourni), et un portage Amiga (`UXN.AMI`). |
+| [`uxntal/`](uxntal/) | Sources Uxntal de petits programmes (`breakout.tal`, un Casse-briques minimal) ; les ROM produites sont dans [`roms/`](roms/) |
+| [`tools/`](tools/) | une copie de l'émulateur Uxn/Varvara et de l'assembleur Uxntal de lugforth (`launch.fs`, `varvara.fs`, `uxntal.fs`), voir son README |
 | [`uxntracker/`](uxntracker/) | Tracker 4 voies (carré AY + instruments type SID), lit et écrit le format `.cct` de ChooChooTracker (Uxntal) |
 
 ## Outils à la racine

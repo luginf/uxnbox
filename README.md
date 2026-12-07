@@ -7,6 +7,8 @@ Small projects around the [Varvara/Uxn](https://wiki.xxiivv.com/site/uxntal.html
 | [`xo/`](xo/) | Tic-tac-toe, 3×3 and 5×5, against the computer (Uxntal) |
 | [`defender/`](defender/) | Side-scrolling shoot'em up (Uxntal) |
 | [`uxn-retro/`](uxn-retro/) | Uxn/Varvara emulators (virtual machines) for 16-bit retro computers, in C, over one shared core: **uxntari, for the Atari ST** (`UXN.PRG` included), and an Amiga port (`UXN.AMI`). |
+| [`uxntal/`](uxntal/) | Uxntal sources of small programs (`breakout.tal`, a minimal Breakout); the ROMs built from them are in [`roms/`](roms/) |
+| [`tools/`](tools/) | a copy of the lugforth Uxn/Varvara emulator and Uxntal assembler (`launch.fs`, `varvara.fs`, `uxntal.fs`), see its README |
 | [`uxntracker/`](uxntracker/) | 4-voice tracker (AY square + SID-style instruments), reads and writes the `.cct` format of ChooChooTracker (Uxntal) |
 
 ## Tools at the root

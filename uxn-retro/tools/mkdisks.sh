@@ -1,16 +1,20 @@
 #!/bin/sh
 # Construit les images de disquette pour une release : dist/UXN-ST.st (Atari ST, 720 Ko, FAT12)
-# et dist/UXN-AMIGA.adf (Amiga, 880 Ko, bootable). Necessite mtools et python3.
-# Usage : tools/mkdisks.sh        (apres : make UXN.PRG UXN.AMI)
-# Les ROM viennent des jeux du depot (xo, xo5, defender), voir ROMS ci-dessous.
+# dist/UXN-AMIGA.adf (Amiga, 880 Ko, bootable) et dist/UXN-DOS.img (PC DOS, 1,44 Mo, non bootable :
+# a lancer depuis un DOS). Necessite mtools et python3.
+# Usage : tools/mkdisks.sh        (apres : make UXN.PRG UXN.AMI UXN.EXE)
+# Les ROM viennent du depot (xo, xo5, defender, roms/breakout.rom), voir ROMS ci-dessous.
+# CWSDPMI (serveur DPMI sans lequel UXN.EXE ne demarre pas sous DOS pur) n'est pas dans le depot :
+# CWSDPMI_DIR (defaut : le dossier out/dos de lugforth) doit contenir CWSDPMI.EXE et cwsdpmi.doc.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
 REPO=$(dirname "$ROOT")
 OUT=${OUT:-$ROOT/dist}
-ROMS="$REPO/xo/xo.rom:XO.ROM $REPO/xo/xo5.rom:XO5.ROM $REPO/defender/defender.rom:DEFENDER.ROM"
-for f in "$ROOT/UXN.PRG" "$ROOT/UXN.AMI"; do
-    [ -f "$f" ] || { echo "manque $f : lancez make UXN.PRG UXN.AMI" >&2; exit 1; }
+ROMS="$REPO/xo/xo.rom:XO.ROM $REPO/xo/xo5.rom:XO5.ROM $REPO/defender/defender.rom:DEFENDER.ROM $REPO/roms/breakout.rom:BREAKOUT.ROM"
+CWSDPMI_DIR=${CWSDPMI_DIR:-/home/alan/src/lugforth/out/dos}
+for f in "$ROOT/UXN.PRG" "$ROOT/UXN.AMI" "$ROOT/UXN.EXE"; do
+    [ -f "$f" ] || { echo "manque $f : lancez make UXN.PRG UXN.AMI UXN.EXE" >&2; exit 1; }
 done
 for r in $ROMS; do
     [ -f "${r%%:*}" ] || { echo "manque ${r%%:*}" >&2; exit 1; }
@@ -57,5 +61,34 @@ for r in $ROMS; do echo "DF0:UXN.AMI DF0:${r##*:}" >> "$W/startup"; done
 set -- UXN.AMI="$ROOT/UXN.AMI" README="$W/README" LICENSE="$ROOT/LICENSE" NOTICE="$ROOT/NOTICE" "S/Startup-sequence=$W/startup"
 for r in $ROMS; do set -- "$@" "${r##*:}=${r%%:*}"; done
 python3 "$HERE/mkadf.py" "$OUT/UXN-AMIGA.adf" UXN "$@"
+
+# ---- PC DOS : disquette 1,44 Mo, UXN.EXE + CWSDPMI.EXE (inchange, avec sa documentation) ----
+cat > "$W/README.TXT" <<'EOT'
+uxn-retro : Uxn/Varvara pour PC DOS (386 ou plus, VGA, DJGPP)
+https://github.com/luginf/uxnbox
+
+Lancez UXN.EXE depuis le DOS : sans argument, un menu liste les .ROM du dossier courant.
+UXN.EXE [-l] rom.rom [args]   -l : 320x200 (mode 0Dh) au lieu de 640x480 (mode 12h).
+Manette : fleches, Control = A, Alt = B, Shift = Select, F1 = Start. F10 quitte la ROM.
+Souris : INT 33h (pilote de souris DOS). Son : Sound Blaster (variable BLASTER).
+
+CWSDPMI.EXE (Charles W. Sandmann, release 7) est joint sans modification, avec cwsdpmi.doc :
+il fournit le DPMI si le DOS n'en a pas. Ses sources sont dans l'archive DJGPP (csdpmi7s.zip,
+https://www.delorie.com/djgpp/). Vous avez le droit de recevoir ses sources.
+EOT
+DOS="$OUT/UXN-DOS.img"
+rm -f "$DOS"
+mformat -C -i "$DOS" -f 1440 -v UXN ::
+mcopy -i "$DOS" "$ROOT/UXN.EXE" ::UXN.EXE
+if [ -f "$CWSDPMI_DIR/CWSDPMI.EXE" ] && [ -f "$CWSDPMI_DIR/cwsdpmi.doc" ]; then
+    mcopy -i "$DOS" "$CWSDPMI_DIR/CWSDPMI.EXE" ::CWSDPMI.EXE
+    mcopy -i "$DOS" "$CWSDPMI_DIR/cwsdpmi.doc" ::CWSDPMI.DOC
+else
+    echo "attention : CWSDPMI.EXE absent de $CWSDPMI_DIR, image DOS sans lui" >&2
+fi
+for r in $ROMS; do mcopy -i "$DOS" "${r%%:*}" "::${r##*:}"; done
+mcopy -i "$DOS" "$W/README.TXT" ::README.TXT
+mcopy -i "$DOS" "$ROOT/LICENSE" ::LICENSE.TXT
+mcopy -i "$DOS" "$ROOT/NOTICE" ::NOTICE.TXT
 
 ls -l "$OUT"

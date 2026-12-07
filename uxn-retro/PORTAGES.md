@@ -129,7 +129,15 @@ mode chunky ni de réécrire le rendu. Palette : ports 3C8h/3C9h (6 bits par can
 souris INT 33h, clavier IRQ 1 (appui et relâchement). Audio : Sound Blaster en DMA avec un
 petit mélangeur logiciel à 4 voix (le coeur ne mélange rien : il faudrait rejouer les échantillons
 avec `audio_sample()`), AdLib ou haut-parleur PC en repli. Test sans écran : DOSBox ou DOSBox-X.
-Chaîne : djgpp-cross (environ 1 Go), à installer dans `claude-tools`. Pas encore commencé.
+
+**Fait** (2026-12-07) : `dos/dos.c`, compilé avec le DJGPP déjà présent dans `/opt/djgpp-x/djgpp`
+(GCC 12.2.0, cible i586, `-march=i386`). Mode 12h par défaut, 0Dh avec `-l`. Copie des lignes
+modifiées vers les plans 0 et 1. Clavier : crochet chaîné sur IRQ 1 (codes de touche, préfixes E0 et
+E1, faux Maj ignorés), tampon du BIOS vidé à chaque image. Souris INT 33h. Son : Sound Blaster en
+DMA auto-init de 2048 octets, position lue sur le compteur du DMA (aucune IRQ, masquée au PIC),
+mixage de `audio_sample()`. Cadence 60 Hz par `uclock`. Vérifié sous DOSBox (voir README) ; pas sur
+vraie machine. À faire : stéréo (SB Pro), AdLib.
+Les géométries 640x480 et 320x200 sont dans `tests/run.sh`.
 
 ## Autres machines
 
