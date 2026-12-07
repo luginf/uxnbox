@@ -1,5 +1,6 @@
 # Atari ST : make            (m68k-atari-mint-gcc)  -> UXN.PRG
 # Amiga    : make amiga      (m68k-amigaos-gcc)     -> UXN.AMI
+# Amiberry: make amiga-run ROM=x.rom
 # Hote     : make host-test  (gcc, voir tests/run.sh)
 CC = m68k-atari-mint-gcc
 CFLAGS = -O2 -Wall -Wextra -Wno-unused-value -std=gnu99 -Icore
@@ -19,6 +20,14 @@ amiga: UXN.AMI
 UXN.AMI: amiga/amiga.c $(CORE) $(HDR)
 	PATH=$(AMIGA_BIN):$$PATH $(AMIGA_CC) $(AMIGA_FLAGS) -s -o $@ amiga/amiga.c $(CORE)
 
+# Lance UXN.AMI dans Amiberry : make amiga-run ROM=noodle.rom [HIRES=1]
+amiga-run: UXN.AMI
+	amiga/run.sh $(ROM) $(if $(HIRES),-h)
+
+# Images de disquette pour une release : dist/UXN-ST.st et dist/UXN-AMIGA.adf (mtools, python3)
+disks: UXN.PRG UXN.AMI
+	tools/mkdisks.sh
+
 host-test:
 	tests/run.sh
 
@@ -27,3 +36,4 @@ audio-test:
 
 clean:
 	rm -f UXN.PRG UXN.AMI
+	rm -rf dist

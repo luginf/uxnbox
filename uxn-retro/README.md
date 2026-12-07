@@ -65,6 +65,8 @@ Other keys are sent as typed characters (`Controller/key`). Control, Alt and Shi
 
     UXN.AMI [-h] [rom.rom [args]]
 
+`make amiga-run ROM=noodle.rom [HIRES=1]` starts it in Amiberry with a Kickstart-only machine (it prepares a scratch folder in `/tmp/claude`; paths of Amiberry and the Kickstart are variables of `amiga/run.sh`). In Amiberry, F12 opens its menu and releases the mouse.
+
 Without a ROM, a file requester opens (`#?.rom`) and comes back after each ROM; Cancel quits. `-h` selects the 640x256 high-resolution screen; the default is 320x256 (near-square pixels; in 640x256 pixels are twice as tall as wide). Both are non-interlaced, 4 colors, with the Varvara palette set in 12-bit OCS colors.
 
 | Varvara | Amiga |
@@ -80,7 +82,16 @@ Without a ROM, a file requester opens (`#?.rom`) and comes back after each ROM; 
 
 Sound: Varvara samples are played by Paula DMA. A single-cycle note is resampled so that Paula plays it at the right pitch; a sample faster than 24 kHz is decimated (average of k values). One-shot samples play once (the loop is pointed at silence). Envelope and volume are updated every frame (50 or 60 Hz), so very short attacks are stepped. Voices are panned hard by channel, as on any Amiga, so a voice does not follow its left/right volume nibbles.
 
-Checked in Amiberry (68000, OCS, Kickstart 3.1, no Workbench, with both 2 MB chip RAM and a stock A500 map of 512K chip + 512K slow) with the screen demo, Noodle, a mouse and keyboard test ROM, and a recorded audio test (a 440 Hz note came out at 440 Hz with the expected envelope and duration). The calendar code behind the datetime device was compared with Python's `datetime` on 40000 days. Not checked: real hardware, Kickstart 2.0, NTSC, AGA/RTG, joystick, the ASL requester (the test image has no `asl.library`), the 640x256 mode on screen, and speed: on an emulated 7 MHz 68000 Noodle takes tens of seconds to fill its canvas, so heavy ROMs will be slow.
+Checked in Amiberry (68000, OCS, Kickstart 3.1, no Workbench, with both 2 MB chip RAM and a stock A500 map of 512K chip + 512K slow) with the screen demo, Noodle, a mouse and keyboard test ROM, and a recorded audio test (a 440 Hz note came out at 440 Hz with the expected envelope and duration). The calendar code behind the datetime device was compared with Python's `datetime` on 40000 days. Not checked: real hardware, Kickstart 2.0, NTSC, AGA/RTG, joystick; the ASL requester was checked only with the `asl.library` of a Workbench 2.1 disk on Kickstart 3.1 (it lists the ROMs and starts the chosen one), the 640x256 mode on screen, and speed: on an emulated 7 MHz 68000 Noodle takes tens of seconds to fill its canvas, so heavy ROMs will be slow.
+
+## Disk images
+
+`make disks` (needs `mtools` and `python3`; run `make UXN.PRG UXN.AMI` first, done by the target) builds two floppy images in `dist/`, ready to attach to a release:
+
+- `UXN-ST.st`: 720 KB Atari ST disk. `UXN.PRG` is in `AUTO`, so booting the disk starts the ROM selector; it is also in the root for the desktop. Checked in Hatari with TOS 1.04: it boots to the selector and runs `XO.ROM`.
+- `UXN-AMIGA.adf`: bootable 880 KB OFS disk (Kickstart 2.0 or later, no Workbench needed). Its `S/Startup-sequence` runs the ROMs one after the other; Right Amiga + Q goes to the next one. Checked in Amiberry (Kickstart 3.1): it boots and runs `XO.ROM`. The ADF is written by `tools/mkadf.py`, a small dependency-free OFS writer; its contents were read back with `unadf` and the boot block checksum matches the one of a real Workbench disk.
+
+Both contain `UXN.PRG` or `UXN.AMI`, the licence files and three ROMs from this repository (`xo`, `xo5`, `defender`), plus a short readme.
 
 ## Limits (Atari ST)
 
