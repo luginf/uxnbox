@@ -68,7 +68,8 @@ uxn-retro : Uxn/Varvara pour PC DOS (386 ou plus, VGA, DJGPP)
 https://github.com/luginf/uxnbox
 
 Lancez UXN.EXE depuis le DOS : sans argument, un menu liste les .ROM du dossier courant.
-UXN.EXE [-l] rom.rom [args]   -l : 320x200 (mode 0Dh) au lieu de 640x480 (mode 12h).
+UXN.EXE [-l] [-z 1|2|3] rom.rom [args]   -l : 320x200 (mode 0Dh) au lieu de 640x480 (mode 12h).
+Zoom : -z N agrandit chaque pixel N fois (2 par defaut ; -z 1 pour les ecrans de ROM plus grands que 320x240).
 Manette : fleches, Control = A, Alt = B, Shift = Select, F1 = Start. F10 quitte la ROM.
 Souris : INT 33h (pilote de souris DOS). Son : Sound Blaster (variable BLASTER).
 

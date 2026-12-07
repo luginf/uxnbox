@@ -30,7 +30,9 @@
 int _crt0_startup_flags = _CRT0_FLAG_LOCK_MEMORY;
 
 static int lowres;       /* -l : mode 0Dh */
-static int scr_w = 640, scr_h = 480;
+static int scr_w = 640, scr_h = 480; /* ecran physique */
+static int zoom = 2;                  /* -z N : chaque pixel varvara fait N x N pixels */
+static unsigned long ztab[256];                 /* octet de 8 pixels -> 8 * zoom bits */
 static u8 vram[VID_BYTES];   /* image du noyau, plans separes */
 static u8 shadow[VID_BYTES]; /* ce qui est deja dans la memoire VGA */
 static struct vid_layout lay;
@@ -179,7 +181,7 @@ mouse_init(void)
 	__dpmi_int(0x33, &r);
 	r.x.ax = 8; r.x.cx = 0; r.x.dx = scr_h - 1;
 	__dpmi_int(0x33, &r);
-	r.x.ax = 4; r.x.cx = (lowres ? 320 : 640) / 2; r.x.dx = scr_h / 2;
+	r.x.ax = 4; r.x.cx = (lowres ? 320 : 640) / 2; r.x.dx = scr_h / 2; /* au centre */
 	__dpmi_int(0x33, &r);
 }
 
@@ -196,6 +198,8 @@ poll_mouse(void)
 	y = r.x.dx;
 	b = r.x.bx;
 	if(lowres) x >>= 1; /* en 0Dh le pilote compte quand meme jusqu'a 639 */
+	x /= zoom;
+	y /= zoom;
 	if(x >= vid_w) x = vid_w - 1;
 	if(y >= vid_h) y = vid_h - 1;
 	if(x < 0) x = 0;
@@ -265,15 +269,26 @@ gfx_close(void)
 static void
 blit(void)
 {
-	int p, y, lb = lay.line_b;
+	int p, y, k, lb = lay.line_b, plb = scr_w >> 3;
+	u8 row[80];
 	for(p = 0; p < 2; p++) {
 		int off = p ? lay.p1 : 0;
 		outportw(0x3c4, 0x0002 | ((1 << p) << 8));
 		for(y = 0; y < vid_h; y++) {
 			int o = off + y * lb;
 			if(memcmp(vram + o, shadow + o, lb)) {
-				dosmemput(vram + o, lb, 0xa0000 + y * lb);
 				memcpy(shadow + o, vram + o, lb);
+				if(zoom == 1) {
+					dosmemput(vram + o, lb, 0xa0000 + y * lb);
+					continue;
+				}
+				for(k = 0; k < lb; k++) {
+					unsigned long v = ztab[vram[o + k]];
+					int j;
+					for(j = 0; j < zoom; j++) row[k * zoom + j] = v >> (8 * (zoom - 1 - j));
+				}
+				for(k = 0; k < zoom; k++)
+					dosmemput(row, lb * zoom, 0xa0000 + (y * zoom + k) * plb);
 			}
 		}
 	}
@@ -511,7 +526,7 @@ run_rom(const char *rom, int argc, char **argv)
 	on_stderr = out_stderr;
 	on_palette = apply_palette;
 	if(!dev_load(rom)) return 0;
-	vid_layout_planar(&lay, scr_w, scr_h, 2);
+	vid_layout_planar(&lay, (scr_w / zoom) & ~15, scr_h / zoom, 2);
 	gfx_open();
 	vid_init(vram, &lay);
 	kb_hook();
@@ -599,12 +614,34 @@ int
 main(int argc, char **argv)
 {
 	int n, i;
-	if(argc > 1 && !strcmp(argv[1], "-l")) {
-		lowres = 1;
-		scr_w = 320;
-		scr_h = 200;
+	int zset = 0, b;
+	while(argc > 1 && argv[1][0] == '-') {
+		if(!strcmp(argv[1], "-l")) {
+			lowres = 1;
+			scr_w = 320;
+			scr_h = 200;
+		} else if(!strcmp(argv[1], "-z") && argc > 2) {
+			zoom = atoi(argv[2]);
+			zset = 1;
+			argc--;
+			argv++;
+		} else {
+			puts("usage: UXN [-l] [-z 1|2|3] [rom.rom [args]]");
+			return 5;
+		}
 		argc--;
 		argv++;
+	}
+	if(zoom < 1 || zoom > 3) zoom = 2;
+	if(lowres && !zset) zoom = 1;
+	for(b = 0; b < 256; b++) {
+		unsigned long v = 0;
+		int i;
+		for(i = 7; i >= 0; i--) {
+			int j;
+			for(j = 0; j < zoom; j++) v = v << 1 | ((b >> i) & 1);
+		}
+		ztab[b] = v;
 	}
 	atexit(cleanup);
 	signal(SIGINT, on_signal); /* Ctrl+C est le bouton A + C : ne pas quitter avec le crochet en place */
@@ -620,7 +657,7 @@ main(int argc, char **argv)
 	}
 	n = scan_roms();
 	if(!n) {
-		puts("usage: UXN [-l] rom.rom [args]   (or put .ROM files in this folder)");
+		puts("usage: UXN [-l] [-z N] rom.rom [args]   (or put .ROM files in this folder)");
 		return 5;
 	}
 	while((i = choose_rom(n)) >= 0) {
