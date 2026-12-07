@@ -12,6 +12,9 @@
 #define HOLD_FRAMES 3
 
 static int planes, quit;
+static u8 *sb[2];       /* deux ecrans : le noyau dessine dans le cache, puis on l'affiche */
+static void *sb_raw;
+static int sfront, sneed, spend0, spend1, slb;
 static u8 held, shift_old;
 static int held_age;
 
@@ -178,7 +181,7 @@ poll_keys(void)
 	while(Cconis()) {
 		long k = Crawcin();
 		int scan = (int)((k >> 16) & 0xff), ascii = (int)(k & 0xff);
-		if(scan == KEY_UNDO) {
+		if(scan == KEY_UNDO || scan == 0x44) { /* Undo ou F10 */
 			quit = 1;
 		} else {
 			/* d'abord le code de touche : avec Shift une fleche porte aussi un ascii ('8', '2'...) */
@@ -511,6 +514,32 @@ text_palette(void)
 	Setcolor(3, 0x000);
 }
 
+/* Affiche l'ecran qui vient d'etre dessine (si quelque chose l'a ete) et fait dessiner dans l'autre */
+static void
+present(void)
+{
+	int back = sfront ^ 1;
+	if(!sb_raw || vid_ymax < 0) return;
+	spend0 = vid_ymin;
+	spend1 = vid_ymax;
+	vid_dirty_clear();
+	Setscreen((void *)sb[back], (void *)sb[back], -1);
+	sfront = back;
+	vid_set_screen(sb[sfront ^ 1]);
+	sneed = 1;
+}
+
+/* Une fois l'ecran change (apres Vsync) : l'ecran cache recoit les lignes de l'image precedente */
+static void
+sync_back(void)
+{
+	if(!sneed) return;
+	sneed = 0;
+	if(spend1 >= vid_maxh) spend1 = vid_maxh - 1;
+	if(spend0 > spend1) return;
+	memcpy(sb[sfront ^ 1] + (long)spend0 * slb, sb[sfront] + (long)spend0 * slb, (long)(spend1 - spend0 + 1) * slb);
+}
+
 /* Renvoie 0 si la ROM n'a pas pu etre chargee */
 static int
 run_rom(const char *rom, int argc, char **argv)
@@ -528,7 +557,14 @@ run_rom(const char *rom, int argc, char **argv)
 	{
 		struct vid_layout lay;
 		vid_layout_st(&lay, planes);
-		vid_init((u8 *)Physbase(), &lay);
+		slb = lay.line_b;
+		sb[0] = (u8 *)Physbase();
+		sb_raw = (void *)Malloc(32256L);
+		sb[1] = sb_raw ? (u8 *)(((long)sb_raw + 255) & ~255L) : NULL;
+		sfront = 0;
+		sneed = 0;
+		vid_init(sb[1] ? sb[1] : sb[0], &lay); /* sans memoire pour un deuxieme ecran : un seul, comme avant */
+		memset(sb[0], 0, 32000L);
 	}
 	dev_boot(argc > 2);
 	apply_palette();
@@ -542,16 +578,24 @@ run_rom(const char *rom, int argc, char **argv)
 	uxn_eval(0x100);
 	for(i = 2; i < argc; i++)
 		console_send_arg(argv[i], i == argc - 1);
+	present();
 
 	while(!dev_halted() && !quit) {
 		Vsync();
 		poll_modifiers();
 		poll_keys();
 		poll_mouse();
+		sync_back();
 		screen_frame();
 		audio_tick();
+		present();
 	}
 	ym_silence();
+	if(sb_raw) {
+		Setscreen((void *)sb[0], (void *)sb[0], -1);
+		Mfree(sb_raw);
+		sb_raw = NULL;
+	}
 
 	Supexec(mouse_restore);
 	show_cursor();

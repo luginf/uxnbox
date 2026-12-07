@@ -34,6 +34,12 @@ extern int vid_w, vid_h;       /* taille logique, au plus celle de l'ecran */
 extern int vid_maxw, vid_maxh;
 
 void vid_init(u8 *scr, const struct vid_layout *l); /* scr : VID_BYTES octets */
+/* Double tampon : le frontend dessine dans un tampon cache puis l'affiche. vid_set_screen change
+   le tampon ou le noyau ecrit ; vid_ymin et vid_ymax donnent les lignes touchees depuis le dernier
+   vid_dirty_clear (vid_ymax < 0 : rien dessine), pour ne recopier que celles-la. */
+extern int vid_ymin, vid_ymax;
+void vid_set_screen(u8 *scr);
+void vid_dirty_clear(void);
 void vid_resize(int w, int h);
 void vid_clear(void);
 void vid_fill(int xa, int xb, int ya, int yb, int layer, int idx);

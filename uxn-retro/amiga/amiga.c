@@ -45,12 +45,20 @@ struct Device *TimerBase;
 
 static int hires;
 static int scr_w, scr_h;
-static UBYTE *chipmem; /* VID_BYTES octets : plan 0 puis plan 1 */
-static struct BitMap bm;
+static UBYTE *chipmem; /* 2 * VID_BYTES octets : deux ecrans, chacun plan 0 puis plan 1 */
+static UBYTE *cb[2];   /* les deux ecrans */
+static struct BitMap bms[2];
+static int front;      /* ecran affiche ; le noyau dessine dans l'autre */
+static int need_sync;  /* l'ecran cache doit recevoir les lignes qui viennent d'etre dessinees */
+static int pend_ymin, pend_ymax;
 static struct Screen *screen;
 static struct Window *win;
 static UWORD *blank_ptr;
 static int quit;
+#ifdef FPS_REPORT
+static ULONG fps_t0, fps_dt, fps_sf;
+static int fps_n;
+#endif
 
 /* ---- Entrees : clavier, souris, joystick ---- */
 
@@ -134,6 +142,10 @@ key_event(int code, int qual, APTR addr)
 	char buf[8];
 	int up = code & 0x80, n, i, b;
 	code &= 0x7f;
+	if(code == 0x59) { /* F10 : quitter la ROM */
+		if(!up) quit = 1;
+		return;
+	}
 	if(mod_bit(code)) {
 		if(up) mods &= ~mod_bit(code);
 		else mods |= mod_bit(code);
@@ -407,17 +419,21 @@ apply_palette(void)
 static int
 screen_open(void)
 {
-	int plane_size;
+	int plane_size, i;
 	scr_w = hires ? 640 : 320;
 	scr_h = GfxBase->NormalDisplayRows;
 	if(scr_h > VID_MAXROWS) scr_h = VID_MAXROWS;
 	plane_size = (scr_w >> 3) * scr_h;
-	memset(chipmem, 0, VID_BYTES);
-	InitBitMap(&bm, 2, scr_w, scr_h);
-	bm.Planes[0] = chipmem;
-	bm.Planes[1] = chipmem + plane_size;
+	memset(chipmem, 0, 2 * VID_BYTES);
+	for(i = 0; i < 2; i++) {
+		InitBitMap(&bms[i], 2, scr_w, scr_h);
+		bms[i].Planes[0] = cb[i];
+		bms[i].Planes[1] = cb[i] + plane_size;
+	}
+	front = 0;
+	need_sync = 0;
 	screen = OpenScreenTags(NULL, SA_Width, scr_w, SA_Height, scr_h, SA_Depth, 2,
-		SA_BitMap, (ULONG)&bm, SA_Type, CUSTOMSCREEN | CUSTOMBITMAP,
+		SA_BitMap, (ULONG)&bms[0], SA_Type, CUSTOMSCREEN | CUSTOMBITMAP,
 		SA_DisplayID, hires ? HIRES_KEY : LORES_KEY, SA_Quiet, TRUE, SA_ShowTitle, FALSE,
 		SA_Draggable, FALSE, TAG_DONE);
 	if(!screen) return 0;
@@ -491,6 +507,35 @@ out_stderr(u8 c)
 	fputc(c, stderr);
 }
 
+/* Affiche l'ecran qui vient d'etre dessine (si quelque chose l'a ete) et fait dessiner dans l'autre */
+static void
+present(void)
+{
+	int back = front ^ 1;
+	if(vid_ymax < 0 || !screen) return;
+	pend_ymin = vid_ymin;
+	pend_ymax = vid_ymax;
+	vid_dirty_clear();
+	screen->ViewPort.RasInfo->BitMap = &bms[back];
+	ScrollVPort(&screen->ViewPort);
+	front = back;
+	vid_set_screen(cb[front ^ 1]);
+	need_sync = 1;
+}
+
+/* Une fois le changement visible : l'ecran cache recoit les lignes de l'image precedente */
+static void
+sync_back(void)
+{
+	int lb = scr_w >> 3, plane = lb * scr_h, y0 = pend_ymin, y1 = pend_ymax, p;
+	if(!need_sync) return;
+	need_sync = 0;
+	if(y1 >= scr_h) y1 = scr_h - 1;
+	if(y0 > y1) return;
+	for(p = 0; p < 2; p++)
+		CopyMem(cb[front] + p * plane + y0 * lb, cb[front ^ 1] + p * plane + y0 * lb, (y1 - y0 + 1) * lb);
+}
+
 static int
 run_rom(const char *rom, int argc, char **argv)
 {
@@ -510,7 +555,7 @@ run_rom(const char *rom, int argc, char **argv)
 		return 0;
 	}
 	vid_layout_planar(&lay, scr_w, scr_h, 2);
-	vid_init(chipmem, &lay);
+	vid_init(cb[1], &lay); /* le noyau dessine dans l'ecran cache */
 	dev_boot(argc > 0);
 	apply_palette();
 	mx = vid_w / 2;
@@ -520,16 +565,35 @@ run_rom(const char *rom, int argc, char **argv)
 	uxn_eval(0x100);
 	for(i = 0; i < argc; i++)
 		console_send_arg(argv[i], i == argc - 1);
+	present();
+#ifdef FPS_REPORT
+	{ struct EClockVal e0; ReadEClock(&e0); fps_t0 = e0.ev_lo; fps_n = 0; }
+#endif
 	while(!dev_halted() && !quit) {
 		WaitTOF();
+		sync_back();
 		poll_events();
 		sync_pad();
+#ifdef FPS_REPORT
+		{ struct EClockVal a, b; ReadEClock(&a); screen_frame(); ReadEClock(&b); fps_sf += b.ev_lo - a.ev_lo; }
+#else
 		screen_frame();
+#endif
 		audio_tick();
+		present();
+#ifdef FPS_REPORT
+		fps_n++;
+#endif
 	}
+#ifdef FPS_REPORT
+	{ struct EClockVal e1; ReadEClock(&e1); fps_dt = e1.ev_lo - fps_t0; }
+#endif
 	for(v = 0; v < AUDIO_VOICES; v++)
 		if(audio_ok) channel_stop(v);
 	screen_close();
+#ifdef FPS_REPORT
+	printf("frames %d in %lu ms, screen_frame %lu ms\n", fps_n, (unsigned long)muldiv(fps_dt, 1000, eclock_freq), (unsigned long)muldiv(fps_sf, 1000, eclock_freq));
+#endif
 	dev_shutdown();
 	if(dev[0xf] & 0x7f) printf("Halted with code %02d\n", dev[0xf] & 0x7f);
 	return 1;
@@ -632,7 +696,9 @@ main(int argc, char **argv)
 	}
 	TimerBase = timer_io.tr_node.io_Device;
 	eclock_freq = ReadEClock(&ev);
-	chipmem = AllocMem(VID_BYTES, MEMF_CHIP | MEMF_CLEAR);
+	chipmem = AllocMem(2 * VID_BYTES, MEMF_CHIP | MEMF_CLEAR);
+	cb[0] = chipmem;
+	cb[1] = chipmem + VID_BYTES;
 	blank_ptr = AllocMem(12, MEMF_CHIP | MEMF_CLEAR);
 	if(!chipmem || !blank_ptr) {
 		puts("Out of chip memory");
@@ -661,7 +727,7 @@ main(int argc, char **argv)
 	if(fr) FreeAslRequest(fr);
 	audio_close();
 	if(blank_ptr) FreeMem(blank_ptr, 12);
-	if(chipmem) FreeMem(chipmem, VID_BYTES);
+	if(chipmem) FreeMem(chipmem, 2 * VID_BYTES);
 	CloseDevice((struct IORequest *)&timer_io);
 	close_libs();
 	return ret;

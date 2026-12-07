@@ -30,6 +30,7 @@ https://github.com/luginf/uxnbox
 
 Demarrer sur cette disquette lance le selecteur de ROM (dossier AUTO).
 Fleches haut/bas et Return, ou clic. Undo ou [ Quit ] revient au bureau.
+F10 ou Undo quitte la ROM en cours et revient a la liste.
 UXN.PRG est aussi a la racine : double-clic depuis le bureau.
 Ajoutez vos .ROM (noms 8.3) a la racine de la disquette.
 Manette : fleches, Control = A, Alt = B, Shift = Select, Home = Start.
@@ -51,7 +52,7 @@ uxn-retro : Uxn/Varvara pour Amiga (UXN.AMI)
 https://github.com/luginf/uxnbox
 
 Demarrez sur cette disquette (Kickstart 2.0 ou plus, Workbench inutile) : un menu
-liste les ROM, tapez un numero puis Return. Amiga droite + Q revient au menu.
+liste les ROM, tapez un numero puis Return. F10 (ou Amiga droite + Q) revient au menu.
 Avec un Workbench : UXN.AMI [-h] [rom.rom]. Sans ROM, un selecteur de fichiers
 s'ouvre (asl.library). -h : 640x256. Manette : fleches, Control = A, Alt = B,
 Shift = Select, Aide = Start.

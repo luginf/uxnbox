@@ -29,7 +29,7 @@ The machine-independent part (CPU, devices, sprite renderer) lives in `core/`. E
 Copy `UXN.PRG` and some `.rom` files to the same directory (or floppy). Without argument, `UXN` lists the `*.rom` files of the current directory. Pick one with Up/Down and Return, or click it.
 
 - `[ Low ]` / `[ Medium ]` buttons, or F3 / F4: low resolution (320x200, the default) or medium resolution (640x200). F1 and F2 are left to the ROMs.
-- When the ROM ends or Undo is pressed you are back in the list. Undo or `[ Quit ]` returns to the desktop and restores the original resolution and palette.
+- When the ROM ends, or Undo or F10 is pressed, you are back in the list. Undo or `[ Quit ]` returns to the desktop and restores the original resolution and palette.
 - `UXN rom [args]` runs one ROM directly. Arguments are sent to the console device.
 - High resolution (640x400 mono) is supported.
 
@@ -79,7 +79,7 @@ Without a ROM, a file requester opens (or, if `asl.library` is missing, a number
 | Start | Help |
 | Mouse | the Amiga mouse (right button = Varvara right button) |
 | typed keys | through the current keymap, so AZERTY and others work |
-| quit the ROM | Right Amiga + Q, or Ctrl-C in the shell |
+| quit the ROM | F10 or Right Amiga + Q, or Ctrl-C in the shell |
 | Audio | Paula, 4 channels: voices 0 and 3 left, 1 and 2 right |
 
 Sound: Varvara samples are played by Paula DMA. A single-cycle note is resampled so that Paula plays it at the right pitch; a sample faster than 24 kHz is decimated (average of k values). One-shot samples play once (the loop is pointed at silence). Envelope and volume are updated every frame (50 or 60 Hz), so very short attacks are stepped. Voices are panned hard by channel, as on any Amiga, so a voice does not follow its left/right volume nibbles.
@@ -100,11 +100,15 @@ Checked in Amiberry (68000, OCS, Kickstart 3.1, no Workbench, with both 2 MB chi
 `make disks` (needs `mtools` and `python3`; it builds `UXN.PRG`, `UXN.AMI` and `UXN.EXE` first, and takes `CWSDPMI.EXE` from `CWSDPMI_DIR`) builds three floppy images in `dist/`, ready to attach to a release:
 
 - `UXN-ST.st`: 720 KB Atari ST disk. `UXN.PRG` is in `AUTO`, so booting the disk starts the ROM selector; it is also in the root for the desktop. Checked in Hatari with TOS 1.04: it boots to the selector and runs `XO.ROM`.
-- `UXN-AMIGA.adf`: bootable 880 KB OFS disk (Kickstart 2.0 or later, no Workbench needed). Its `S/Startup-sequence` starts `UXN.AMI`, which (without `asl.library`, so without a Workbench) shows a text menu of the `.rom` files of the disk: type a number and Return; Right Amiga + Q returns to the menu. Checked in Amiberry (Kickstart 3.1): it boots to the menu and `1` runs `XO.ROM`. The ADF is written by `tools/mkadf.py`, a small dependency-free OFS writer; its contents were read back with `unadf` and the boot block checksum matches the one of a real Workbench disk.
+- `UXN-AMIGA.adf`: bootable 880 KB OFS disk (Kickstart 2.0 or later, no Workbench needed). Its `S/Startup-sequence` starts `UXN.AMI`, which (without `asl.library`, so without a Workbench) shows a text menu of the `.rom` files of the disk: type a number and Return; F10 or Right Amiga + Q returns to the menu. Checked in Amiberry (Kickstart 3.1): it boots to the menu and `1` runs `XO.ROM`. The ADF is written by `tools/mkadf.py`, a small dependency-free OFS writer; its contents were read back with `unadf` and the boot block checksum matches the one of a real Workbench disk.
 
 - `UXN-DOS.img`: 1.44 MB FAT12 disk, not bootable: start a DOS (or `imgmount a UXN-DOS.img -t floppy` in DOSBox) and run `UXN`. It holds `UXN.EXE`, `CWSDPMI.EXE` (unmodified, with its documentation, as its licence requires) and the ROMs. Checked in DOSBox: `BREAKOUT.ROM` runs from the mounted image.
 
 All three contain the program, the licence files and four ROMs from this repository (`xo`, `xo5`, `defender` and `breakout`), plus a short readme.
+
+## Speed
+
+The core is portable C, not assembly, so heavy ROMs are slow on a stock 7 MHz 68000. Measured in Amiberry (A500: 68000, OCS, 512 KB chip + 512 KB slow RAM, Kickstart 3.1): `XO.ROM` and `XO5.ROM` are fine (about 100 Uxn instructions per frame), but `BREAKOUT.ROM` clears the screen and redraws 80 bricks every frame (about 3150 instructions and 87 sprites per frame) and ran at 1.7 frames per second before the changes below, 2.5 after. `DEFENDER.ROM` is of the same weight (about 1950 instructions, full-screen clear). Changes: faster whole-byte paths for fills and sprites in `core/vid.c`, and double buffering on the ST and the Amiga: the ROM draws into a hidden screen and the display is switched only when a frame is complete, so you no longer see the screen cleared and redrawn piece by piece (only lines changed by the last frame are copied back). A faster CPU (68020 or better, or an accelerated ST) helps a lot, an assembly interpreter would be the real fix. Not measured on a real machine, and not measured on the ST (checked in Hatari only for correctness). The DOS frontend is not affected: it copies only the changed lines of one frame to the VGA.
 
 ## Limits (Atari ST)
 
