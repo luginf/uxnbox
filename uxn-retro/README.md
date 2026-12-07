@@ -69,7 +69,7 @@ Other keys are sent as typed characters (`Controller/key`). Control, Alt and Shi
 
 `make amiga-run ROM=noodle.rom [HIRES=1]` starts it in Amiberry with a Kickstart-only machine (it prepares a scratch folder in `/tmp/claude`; paths of Amiberry and the Kickstart are variables of `amiga/run.sh`). In Amiberry, F12 opens its menu and releases the mouse.
 
-Without a ROM, a file requester opens (`#?.rom`) and comes back after each ROM; Cancel quits. `-h` selects the 640x256 high-resolution screen; the default is 320x256 (near-square pixels; in 640x256 pixels are twice as tall as wide). Both are non-interlaced, 4 colors, with the Varvara palette set in 12-bit OCS colors.
+Without a ROM, a file requester opens (or, if `asl.library` is missing, a numbered text menu of the `.rom` files of the current drawer) (`#?.rom`) and comes back after each ROM; Cancel quits. `-h` selects the 640x256 high-resolution screen; the default is 320x256 (near-square pixels; in 640x256 pixels are twice as tall as wide). Both are non-interlaced, 4 colors, with the Varvara palette set in 12-bit OCS colors.
 
 | Varvara | Amiga |
 |---|---|
@@ -100,7 +100,7 @@ Checked in Amiberry (68000, OCS, Kickstart 3.1, no Workbench, with both 2 MB chi
 `make disks` (needs `mtools` and `python3`; it builds `UXN.PRG`, `UXN.AMI` and `UXN.EXE` first, and takes `CWSDPMI.EXE` from `CWSDPMI_DIR`) builds three floppy images in `dist/`, ready to attach to a release:
 
 - `UXN-ST.st`: 720 KB Atari ST disk. `UXN.PRG` is in `AUTO`, so booting the disk starts the ROM selector; it is also in the root for the desktop. Checked in Hatari with TOS 1.04: it boots to the selector and runs `XO.ROM`.
-- `UXN-AMIGA.adf`: bootable 880 KB OFS disk (Kickstart 2.0 or later, no Workbench needed). Its `S/Startup-sequence` runs the ROMs one after the other; Right Amiga + Q goes to the next one. Checked in Amiberry (Kickstart 3.1): it boots and runs `XO.ROM`. The ADF is written by `tools/mkadf.py`, a small dependency-free OFS writer; its contents were read back with `unadf` and the boot block checksum matches the one of a real Workbench disk.
+- `UXN-AMIGA.adf`: bootable 880 KB OFS disk (Kickstart 2.0 or later, no Workbench needed). Its `S/Startup-sequence` starts `UXN.AMI`, which (without `asl.library`, so without a Workbench) shows a text menu of the `.rom` files of the disk: type a number and Return; Right Amiga + Q returns to the menu. Checked in Amiberry (Kickstart 3.1): it boots to the menu and `1` runs `XO.ROM`. The ADF is written by `tools/mkadf.py`, a small dependency-free OFS writer; its contents were read back with `unadf` and the boot block checksum matches the one of a real Workbench disk.
 
 - `UXN-DOS.img`: 1.44 MB FAT12 disk, not bootable: start a DOS (or `imgmount a UXN-DOS.img -t floppy` in DOSBox) and run `UXN`. It holds `UXN.EXE`, `CWSDPMI.EXE` (unmodified, with its documentation, as its licence requires) and the ROMs. Checked in DOSBox: `BREAKOUT.ROM` runs from the mounted image.
 

@@ -45,19 +45,19 @@ mcopy -i "$ST" "$W/README.TXT" ::README.TXT
 mcopy -i "$ST" "$ROOT/LICENSE" ::LICENSE.TXT
 mcopy -i "$ST" "$ROOT/NOTICE" ::NOTICE.TXT
 
-# ---- Amiga : disque bootable, S/Startup-sequence enchaine les ROM (Amiga droite + Q passe a la suivante) ----
+# ---- Amiga : disque bootable, S/Startup-sequence lance UXN.AMI : menu texte des ROM (Amiga droite + Q y revient) ----
 cat > "$W/README" <<'EOT'
 uxn-retro : Uxn/Varvara pour Amiga (UXN.AMI)
 https://github.com/luginf/uxnbox
 
-Demarrez sur cette disquette (Kickstart 2.0 ou plus, Workbench inutile) : les ROM
-se lancent l'une apres l'autre. Amiga droite + Q passe a la suivante.
+Demarrez sur cette disquette (Kickstart 2.0 ou plus, Workbench inutile) : un menu
+liste les ROM, tapez un numero puis Return. Amiga droite + Q revient au menu.
 Avec un Workbench : UXN.AMI [-h] [rom.rom]. Sans ROM, un selecteur de fichiers
 s'ouvre (asl.library). -h : 640x256. Manette : fleches, Control = A, Alt = B,
 Shift = Select, Aide = Start.
 EOT
 : > "$W/startup"
-for r in $ROMS; do echo "DF0:UXN.AMI DF0:${r##*:}" >> "$W/startup"; done
+echo "UXN.AMI" >> "$W/startup"
 set -- UXN.AMI="$ROOT/UXN.AMI" README="$W/README" LICENSE="$ROOT/LICENSE" NOTICE="$ROOT/NOTICE" "S/Startup-sequence=$W/startup"
 for r in $ROMS; do set -- "$@" "${r##*:}=${r%%:*}"; done
 python3 "$HERE/mkadf.py" "$OUT/UXN-AMIGA.adf" UXN "$@"

@@ -8,6 +8,7 @@
    Sans ROM, un selecteur de fichiers ASL s'ouvre et revient quand la ROM se termine. */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <time.h>
 #include <exec/types.h>
 #include <exec/memory.h>
@@ -555,6 +556,56 @@ close_libs(void)
 	if(IntuitionBase) CloseLibrary((struct Library *)IntuitionBase);
 }
 
+/* ---- Menu texte : liste les .rom du dossier courant, on tape un numero ---- */
+
+#define MENU_MAX 40
+static char menu_names[MENU_MAX][32];
+
+static int
+menu_scan(void)
+{
+	BPTR lock = Lock((STRPTR) "", ACCESS_READ);
+	struct FileInfoBlock *fib;
+	int n = 0;
+	if(!lock) return 0;
+	fib = AllocDosObject(DOS_FIB, NULL);
+	if(fib && Examine(lock, fib)) {
+		while(n < MENU_MAX && ExNext(lock, fib)) {
+			int l = strlen((const char *)fib->fib_FileName);
+			const char *e = (const char *)fib->fib_FileName + l - 4;
+			if(fib->fib_DirEntryType < 0 && l > 4 && l < 32 && (e[0] == '.') && (e[1] | 32) == 'r' && (e[2] | 32) == 'o' && (e[3] | 32) == 'm')
+				strcpy(menu_names[n++], (const char *)fib->fib_FileName);
+		}
+	}
+	if(fib) FreeDosObject(DOS_FIB, fib);
+	UnLock(lock);
+	return n;
+}
+
+static void
+text_menu(void)
+{
+	char line[16];
+	int n = menu_scan(), i, k;
+	if(!n) {
+		puts("usage: UXN.AMI [-h] rom.rom [args]   (or put .rom files in this drawer)");
+		return;
+	}
+	for(;;) {
+		puts("\nUXN - choose a ROM");
+		for(i = 0; i < n; i++) printf(" %2d  %s\n", i + 1, menu_names[i]);
+		printf("\nNumber + Return to run, Return alone to quit: ");
+		fflush(stdout);
+		if(!fgets(line, sizeof line, stdin)) return;
+		k = atoi(line);
+		if(k < 1 || k > n) {
+			if(line[0] == '\n' || line[0] == 0 || line[0] == 'q') return;
+			continue;
+		}
+		if(!run_rom(menu_names[k - 1], 0, NULL)) printf("Could not load %s\n", menu_names[k - 1]);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -573,11 +624,6 @@ main(int argc, char **argv)
 		puts("UXN needs AmigaOS 2.0 or later");
 		close_libs();
 		return 20;
-	}
-	if(!direct && !AslBase) {
-		puts("usage: UXN.AMI [-h] rom.rom [args]");
-		close_libs();
-		return 5;
 	}
 	if(OpenDevice((STRPTR)TIMERNAME, UNIT_MICROHZ, (struct IORequest *)&timer_io, 0)) {
 		puts("Could not open timer.device");
@@ -599,8 +645,10 @@ main(int argc, char **argv)
 				ret = 10;
 			}
 		} else {
+			/* sans asl.library (disquette sans Workbench) : menu texte dans la console */
+			if(!AslBase) text_menu();
 			/* selecteur de fichiers : revient apres chaque ROM, Annuler quitte */
-			fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG) "UXN - choose a ROM",
+			else fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG) "UXN - choose a ROM",
 				ASLFR_InitialPattern, (ULONG) "#?.rom", ASLFR_DoPatterns, TRUE, TAG_DONE);
 			while(fr && AslRequest(fr, NULL)) {
 				strncpy(path, (const char *)fr->fr_Drawer, sizeof path - 1);
