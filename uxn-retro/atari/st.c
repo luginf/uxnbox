@@ -357,13 +357,13 @@ linea_init(void)
 #define GCURY (linea[-0x258 / 2])
 #define MOUSE_BT (linea[-0x254 / 2])
 
-/* Ligne des boutons : [ Basse ] [ Moyenne ] [ Quitter ] ; seul [ Quitter ] en monochrome */
+/* Ligne des boutons : [ Low ] [ Medium ] [ Quit ] ; seul [ Quit ] en monochrome */
 #define BTN_LOW_A 1
-#define BTN_LOW_B 9
-#define BTN_MED_A 11
-#define BTN_MED_B 21
-#define BTN_QUIT_A (planes == 1 ? 1 : 23)
-#define BTN_QUIT_B (planes == 1 ? 11 : 33)
+#define BTN_LOW_B 7
+#define BTN_MED_A 9
+#define BTN_MED_B 18
+#define BTN_QUIT_A (planes == 1 ? 1 : 20)
+#define BTN_QUIT_B (planes == 1 ? 8 : 27)
 
 static int
 list_rows(int top)
@@ -379,26 +379,26 @@ draw_list(int sel, int top)
 	hide_cursor();
 	text_palette();
 	Cconws("\033b\003\033c0");
-	Cconws("\033E\033f UXN - choisissez une ROM\r\n\r\n");
+	Cconws("\033E\033f UXN - choose a ROM\r\n\r\n");
 	for(i = top; i < top + nv; i++) {
 		Cconws(i == sel ? "\033p  " : "  ");
 		Cconws(rom_names[i]);
 		Cconws(i == sel ? "  \033q\r\n" : "\r\n");
 	}
-	Cconws("\r\n Haut/Bas : choisir  Return : lancer\r\n Clic sur une ROM : lancer\r\n\r\n ");
+	Cconws("\r\n Up/Down: choose  Return: run\r\n Click a ROM: run\r\n\r\n ");
 	if(planes != 1) {
 		Cconws(planes == 4 ? "\033p" : "");
-		Cconws("[ Basse ]");
+		Cconws("[ Low ]");
 		Cconws(planes == 4 ? "\033q" : "");
 		Cconws(" ");
 		Cconws(planes == 2 ? "\033p" : "");
-		Cconws("[ Moyenne ]");
+		Cconws("[ Medium ]");
 		Cconws(planes == 2 ? "\033q" : "");
 		Cconws(" ");
 	}
-	Cconws("[ Quitter ]\r\n");
-	if(planes != 1) Cconws("\r\n F3 basse  F4 moyenne  Undo quitter");
-	else Cconws("\r\n Undo : quitter");
+	Cconws("[ Quit ]\r\n");
+	if(planes != 1) Cconws("\r\n F3 low  F4 medium  Undo quit");
+	else Cconws("\r\n Undo: quit");
 	set_arrow();
 	show_cursor();
 }
@@ -525,7 +525,11 @@ run_rom(const char *rom, int argc, char **argv)
 	on_stderr = out_console;
 	on_palette = apply_palette;
 	if(!dev_load(rom)) return 0;
-	vid_init((u8 *)Physbase(), planes);
+	{
+		struct vid_layout lay;
+		vid_layout_st(&lay, planes);
+		vid_init((u8 *)Physbase(), &lay);
+	}
 	dev_boot(argc > 2);
 	apply_palette();
 	hide_cursor();
@@ -594,7 +598,7 @@ main(int argc, char **argv)
 	for(;;) {
 		int k;
 		if(!scan_roms("*.rom")) {
-			Cconws("\033EAucune ROM (*.rom) dans le repertoire courant.\r\n");
+			Cconws("\033ENo ROM (*.rom) in the current directory.\r\n");
 			Crawcin();
 			restore_screen();
 			return 1;

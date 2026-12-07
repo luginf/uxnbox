@@ -3,7 +3,7 @@
 # Necessite git et gcc, et un acces reseau pour cloner le depot.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-C=$HERE/..
+C=$HERE/../core
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 git clone -q https://git.sr.ht/~rabbits/uxn "$W/uxn"

@@ -1,0 +1,156 @@
+# Portages d'uxn : notes de réflexion
+
+Notes du 2026-12-07 sur d'autres machines que l'Atari ST. Tout est estimation tant qu'il n'y a pas
+de mesure. Je n'ai pas cherché si un portage existe déjà pour ces machines.
+
+## Organisation du code
+
+```
+core/    uxn.c dev.c vid.c file.c audio.c   portable, partagé par tous les portages en C
+atari/   st.c                               frontend Atari ST (UXN.PRG)
+amiga/   amiga.c                            frontend Amiga (UXN.AMI)
+tests/   harness + comparaison à uxn11      tourne sur l'hôte, sans fenêtre ni son
+```
+
+Le rendu des sprites (`core/vid.c`) ne connaît que `struct vid_layout` : nombre de plans utilisés
+(1 ou 2), taille maximale, octets par ligne, pas entre groupes de 16 pixels, décalage du plan 1.
+`vid_layout_st()` décrit l'écran entrelacé de l'ST, `vid_layout_planar()` des plans séparés
+(Amiga). `make host-test` compare les deux dispositions à la référence uxn11 (ST : 640x200,
+320x200, mono ; plans séparés : 640x256, 320x256, 640x512 entrelacé). La taille de la mémoire
+vidéo se règle à la compilation (`-DVID_BYTES`, `-DVID_MAXROWS`).
+
+## Outils installés (hors dépôt)
+
+Dans `/media/eric/sauvegardes/claude-tools/` :
+
+- `m68k-amigaos-gcc/` : gcc 16.2.1 pour AmigaOS (bebbo), NDK, libnix. `make amiga` l'utilise.
+- `amiberry-src/build/amiberry` : émulateur Amiga (Amiberry 7.1.1), pour tester.
+- `amiga-roms/` : kick31.rom, kick35.rom.
+
+## Amiga
+
+Faisable, et plus simple que l'ST. Le 68000 est le même (7 MHz en PAL contre 8 MHz), donc si
+l'ST tient la cadence l'A500 aussi, et l'A1200 (68020) aura de la marge.
+
+| Point | ST | Amiga |
+|---|---|---|
+| Son | YM2149, carrés et bruit | Paula : 4 canaux 8 bits en DMA. Les échantillons Varvara se jouent tels quels, période = hauteur, volume 0-64 pour l'ADSR (mise à jour à chaque image). Voix 0 et 3 à gauche, 1 et 2 à droite. Échantillons en mémoire chip. |
+| Clavier | pas de relâchement des touches | appui et relâchement, donc A + flèche propre |
+| Souris, manette | souris IKBD, manette non lue | souris native, ports joystick (2 boutons) |
+| Vidéo | 320x200 | 640x256 hires 2 plans, ou 640x512 entrelacé (scintille) |
+| Couches | composition logicielle | double playfield matériel possible : fond et premier plan sans composition (couleur 0 transparente). Optimisation pour plus tard. |
+| Copies, remplissages | CPU | blitter |
+
+État : le frontend existe (`amiga/amiga.c`, `make amiga`), voir le README pour l'utilisation et ce
+qui a été vérifié sous Amiberry (écran, souris, clavier, audio à 440 Hz). Choix et pièges :
+
+- Écran Intuition en 2 plans (BitMap dont les plans pointent dans un seul bloc chip, plan 1 juste
+  après le plan 0). Par défaut 320x256 : en 640x256 non entrelacé les pixels sont deux fois plus
+  hauts que larges, donc les cercles deviennent des ellipses. Reste à faire : 640x512 entrelacé
+  (pixels carrés, mais scintille) et le double playfield matériel.
+- `localtime` de libnix ouvre `locale.library` avant `main` et fait échouer le programme sans elle
+  (absente d'AmigaOS 2.0, et de l'image de test sans Workbench). L'heure vient donc de `DateStamp`
+  (`-DUXN_OWN_DATETIME`, `frontend_localtime`).
+- La libgcc de cette chaîne n'a pas `__muldi3` ni `__divdi3` : `muldiv()` (core/audio.c) fait
+  a * b / c sur 64 bits avec des entiers de 32 bits, testée contre l'hôte (`tests/muldiv_test.c`).
+- `audio.device` : `OpenDevice` réserve les canaux ; `ADCMD_ALLOCATE` en plus bloquait le
+  démarrage. Il faut `ADIOF_NOWAIT`.
+- Reste à faire : manette et ASL à essayer, NTSC, matériel réel, mesure de vitesse sur un 68000 à 7 MHz.
+
+## Super Nintendo (SNES)
+
+Faisable sur le papier, plus dur que l'Amiga. Les 128 Ko de WRAM suffisent largement :
+
+| Poste | Taille |
+|---|---|
+| RAM uxn | 64 Ko (un banc entier, accès en adressage long) |
+| Piles, variables | environ 1 Ko |
+| Copie des tuiles de deux couches 256x224 (896 tuiles x 16 octets x 2) | environ 28 Ko |
+| Reste | environ 35 Ko (banques d'expansion impossibles) |
+
+**Ce qui s'y prête bien**
+
+- Le mode 0 donne quatre fonds de 2 bits par pixel, couleur 0 transparente. Deux fonds = les
+  deux couches Varvara, sans framebuffer ni composition : fond = BG2, premier plan = BG1. La
+  table des tuiles est fixe (la tuile n à la case n), on ne modifie que les données des tuiles.
+- La manette (flèches, A, B, Start, Select) correspond exactement au contrôleur Varvara, mieux
+  que sur l'ST. Souris SNES possible.
+- La VRAM tient : 2 x 14 Ko de tuiles + 2 x 2 Ko de tables, sur 64 Ko.
+
+**Ce qui coûte cher**
+
+- **Mise à jour de la VRAM** : uniquement par DMA pendant le blanking vertical, quelques Ko par
+  image. Il faut garder la copie des tuiles en WRAM et ne transférer que les tuiles modifiées
+  (suivi des tuiles sales). Un écran entièrement redessiné prend plusieurs images.
+- **Pas de langage haut niveau correct** : les compilateurs C pour 65816 sont faibles
+  (PVSnesLib) et llvm-mos ne cible pas le 65816. Il faut réécrire le cœur en assembleur
+  (ca65 ou WLA-DX), environ 1500 lignes, avec la table des opcodes générée par script. Presque
+  aucun code partagé avec `core/` ; seuls les tests de comparaison à uxn11 se réutilisent
+  (via un émulateur scriptable comme Mesen2).
+- **Vitesse** : 65816 à 3,58 MHz au mieux. Estimation non mesurée : 50 à 80 cycles par opcode
+  en assembleur soigné, soit 45 000 à 70 000 opcodes par seconde, du même ordre que l'ST en C.
+  Les ROM légères (jeux simples, tracker) passeraient, pas les lourdes. La puce SA-1 (10,7 MHz)
+  triplerait cela mais n'existe que dans quelques cartouches et émulateurs.
+- **Audio** : le SPC700 a sa propre RAM de 64 Ko et lit du BRR (ADPCM 4 bits), pas du PCM 8 bits.
+  Il faut un petit pilote SPC700, convertir en BRR les échantillons (les notes de 256 octets
+  sont courtes) et les envoyer par les 4 ports d'échange. 8 voix matérielles pour 4 voix
+  Varvara, ADSR matériel.
+- **Pas de système de fichiers, de clavier, ni d'horloge** : périphérique `file` absent ou
+  réduit à la SRAM de la cartouche, pas de `Controller/key`. Les ROM uxn seraient embarquées
+  dans la ROM de la cartouche, avec un menu de sélection.
+- **Taille d'écran** : 256x224 (239 en overscan) en pas de 8 pixels. Les ROM qui supposent
+  512x320 ne conviennent pas ; celles qui fixent leur propre taille (ST, DS) conviennent.
+
+Verdict : réalisable, mais c'est un projet à part entière (nouvelle base de code en assembleur),
+pas un frontend de plus. À envisager après l'Amiga et seulement pour le plaisir de la machine.
+
+## DOS (VGA)
+
+Le dossier `/tmp/uxn/uxn-vga` (copie du dépôt Uxn-VGA, derniers commits du 2022-01-03, 818 lignes)
+est un portage pour Turbo C en mode réel. Il est trop ancien pour servir de base :
+
+- Il suit l'ancienne API : objets `Device` et `uxn_port()`, pile de 256 octets par structure,
+  table de fusion des sprites d'avant la spécification actuelle. Le coeur d'aujourd'hui
+  (`core/uxn.c`, 16 ports par périphérique dans une page de 256 octets) est différent.
+- Il dessine directement dans l'écran VGA : une seule couche, pas de premier plan transparent,
+  mode 13h (320x200, 256 couleurs) seulement.
+- Pas d'audio, pas de fichiers, pas de clavier ni de manette, souris par l'interruption 33h
+  (le seul morceau réutilisable : `MOUSE.C` et `set_color`/`set_mode`).
+- Turbo C en mode réel : `int` fait 16 bits, 64 Ko de segment, alors que `core/` suppose des
+  `int` de 32 bits.
+
+Meilleure voie : un nouveau frontend `dos/dos.c` sur le même `core/`, compilé avec DJGPP
+(mode protégé 32 bits, `dirent` et `stat` disponibles, 386 minimum). Le point clé : les modes
+VGA planaires 0Dh (320x200, 16 couleurs, 8000 octets par plan) et 12h (640x480, 38400 octets
+par plan) sont exactement la disposition en plans séparés de `vid_layout_planar()`. On rend dans
+deux tampons en RAM (plans 0 et 1, taille de plan = `p1`) et on les copie vers 0xA0000 avec le
+masque d'écriture des plans (ports 3C4h/3C5h, registre 2) une fois par image. Pas besoin de
+mode chunky ni de réécrire le rendu. Palette : ports 3C8h/3C9h (6 bits par canal). Entrées :
+souris INT 33h, clavier IRQ 1 (appui et relâchement). Audio : Sound Blaster en DMA avec un
+petit mélangeur logiciel à 4 voix (le coeur ne mélange rien : il faudrait rejouer les échantillons
+avec `audio_sample()`), AdLib ou haut-parleur PC en repli. Test sans écran : DOSBox ou DOSBox-X.
+Chaîne : djgpp-cross (environ 1 Go), à installer dans `claude-tools`. Pas encore commencé.
+
+## Autres machines
+
+Uxn demande environ 64 Ko pour la VM, deux piles, un écran de 2 bits par pixel et au moins
+quelques MHz.
+
+| Machine | Avis |
+|---|---|
+| Archimedes, RISC OS (ARM) | très bon : processeur plus rapide que le 68000, pixels chunky, son 8 bits échantillonné, pas de problème de plans |
+| MS-DOS (VGA mode 13h) | le plus facile (DJGPP ou OpenWatcom), utile pour tester |
+| Atari Falcon, TT | le code ST marche presque tel quel ; son DMA 16 bits (Falcon) |
+| Sharp X68000 | 68000 à 10 MHz, YM2151 et ADPCM : bon pour le même code 68k |
+| Macintosh 68k classique | mono 1 bit (tramage) ou Mac couleur, chaîne Retro68 |
+| Game Boy Advance | possible en mode bitmap, 256 Ko d'EWRAM, son limité |
+| Mega Drive | non : 64 Ko de RAM au total |
+| C64, Atari 8 bits | non : trop lents et trop à l'étroit |
+
+## Nom et visibilité
+
+Le dossier s'appelait `uxntari` ; il s'appelle maintenant `uxn-retro` parce qu'il contient un cœur commun. Le nom `uxntari` reste
+celui du portage Atari (`UXN.PRG`). Pour la recherche sur GitHub : la recherche de dépôts regarde
+le nom, la description et les topics du dépôt (ici `luginf/uxnbox`), pas le README d'un sous-dossier.
+Proposition : description du dépôt mentionnant « Uxn/Varvara emulator for Atari ST », topics
+`uxn`, `varvara`, `atari-st`, `emulator`, `uxntal`, ou un dépôt séparé `uxntari`.

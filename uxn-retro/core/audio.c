@@ -8,7 +8,7 @@ typedef struct {
 	unsigned long count, advance, period, age, a, d, s, r;
 	long i, len;
 	int volume[2];
-	int repeat, active;
+	int repeat, active, addr, serial;
 } Voice;
 
 static Voice voices[AUDIO_VOICES];
@@ -16,6 +16,30 @@ static Voice voices[AUDIO_VOICES];
 static const unsigned long advances[12] = {
 	0x80000, 0x879c8, 0x8facd, 0x9837f, 0xa1451, 0xaadc1,
 	0xb504f, 0xbfc88, 0xcb2ff, 0xd7450, 0xe411f, 0xf1a1c};
+
+/* a * b / c avec un produit intermediaire sur 64 bits, sans __muldi3 ni __divdi3 (absents de la
+   libgcc de certaines chaines 68k). Le resultat doit tenir sur 32 bits. */
+unsigned long
+muldiv(unsigned long a, unsigned long b, unsigned long c)
+{
+	unsigned long al = a & 0xffff, ah = a >> 16, bl = b & 0xffff, bh = b >> 16;
+	unsigned long lo = al * bl, m1 = al * bh, m2 = ah * bl, hi = ah * bh;
+	unsigned long t = (lo >> 16) + (m1 & 0xffff) + (m2 & 0xffff);
+	unsigned long low = (lo & 0xffff) | (t << 16);
+	unsigned long high = hi + (m1 >> 16) + (m2 >> 16) + (t >> 16);
+	unsigned long q = 0, r = 0;
+	int i, carry;
+	if(!c) return 0;
+	for(i = 63; i >= 0; i--) {
+		carry = (int)(r >> 31);
+		r = (r << 1) | ((i >= 32 ? high >> (i - 32) : low >> i) & 1);
+		if(carry || r >= c) {
+			r -= c;
+			if(i < 32) q |= 1UL << i;
+		}
+	}
+	return q;
+}
 
 void
 audio_reset(void)
@@ -43,6 +67,8 @@ audio_start(int voice)
 	const u8 *d = dev + 0x30 + 0x10 * voice;
 	int pitch = d[0xf] & 0x7f, addr = d[0xc] << 8 | d[0xd], adsr = d[8] << 8 | d[9];
 	c->active = 0;
+	c->serial++;
+	c->addr = addr;
 	c->len = d[0xa] << 8 | d[0xb];
 	if(c->len > 0x10000 - addr) c->len = 0x10000 - addr;
 	c->volume[0] = d[0xe] >> 4;
@@ -132,5 +158,29 @@ audio_voice(int voice, int *noise, long *hz, long *rate, int *vol)
 	*noise = c->len > 0x100;
 	*hz = (long)(c->advance * 10 / 2504); /* 44100 * advance / 11042816 */
 	*rate = (long)(c->advance >> 8);
+	return 1;
+}
+
+int
+audio_serial(int voice)
+{
+	return voices[voice].serial;
+}
+
+/* Echantillons par seconde de la source, a la vitesse de lecture de la reference */
+int
+audio_sample(int voice, int *addr, long *len, int *repeat, long *sps, int *lvol, int *rvol)
+{
+	const Voice *c = &voices[voice];
+	long e;
+	if(!c->active) return 0;
+	e = envelope(c, c->age);
+	if(e < 0) e = 0;
+	*addr = c->addr;
+	*len = c->len;
+	*repeat = c->repeat;
+	*sps = (long)muldiv(AUDIO_RATE, c->advance, c->period);
+	*lvol = (int)(e * c->volume[0] * 255 / (0x888L * 15));
+	*rvol = (int)(e * c->volume[1] * 255 / (0x888L * 15));
 	return 1;
 }

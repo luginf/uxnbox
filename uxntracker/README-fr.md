@@ -260,7 +260,7 @@ en perd donc ces parties.
   (CCT accepte les blocs SID : `validSID`). Nécessite les objets compilés de CCT (`CCT_DIR`, défaut
   `~/src/forks/Choochootracker`, après `make -f Makefile.test` dans `tracker/`).
 - `python3 tools/screenshots.py [fichier.cct]` : charge le morceau, ouvre chaque écran et écrit les copies d'écran
-  dans `docs/`, avec le noyau d'`uxntari` compilé sur l'hôte (ni fenêtre ni son).
+  dans `docs/`, avec le noyau d'`uxn-retro` compilé sur l'hôte (ni fenêtre ni son).
 - Aucun test ne lance uxn2 : l'affichage réel et le son restent à essayer à la main.
 
 Sur Nintendo DS (`tracker-ds.rom`), le son est correct depuis que la forme d'onde d'un instrument SID n'est

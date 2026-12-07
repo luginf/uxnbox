@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copies d'ecran du tracker, sans fenetre ni son : on charge un .cct, on pose le curseur, on
-laisse le tracker dessiner, puis on lit les couches video avec le noyau d'uxntari compile sur l'hote
-(tests/harness.c, avec un ecran logique de 384x240 au lieu de celui de l'ST).
+laisse le tracker dessiner, puis on lit les couches video avec le noyau d'uxn-retro compile sur l'hote
+(tests/harness.c, avec un ecran de 384x240 en plans separes, option -a, au lieu de celui de l'ST).
 
   python3 tools/screenshots.py [morceau.cct] [dossier de sortie]
 
@@ -16,7 +16,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent.parent
 ROOT = HERE.parent
-TARI = ROOT / "uxntari"
+TARI = ROOT / "uxn-retro"
 CCT = Path(sys.argv[1]) if len(sys.argv) > 1 else TARI / "snowdin.cct"
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "docs"
 W, H, ZOOM = 384, 240, 2
@@ -41,16 +41,13 @@ JMP2r
 
 
 def build_harness(work):
-    for f in list(TARI.glob("*.c")) + list(TARI.glob("*.h")):
-        if f.name != "st.c":
-            shutil.copy(f, work / f.name)
-    src = (TARI / "tests" / "harness.c").read_text().replace("../", "")
+    core = TARI / "core"
+    for f in list(core.glob("*.c")) + list(core.glob("*.h")):
+        shutil.copy(f, work / f.name)
+    src = (TARI / "tests" / "harness.c").read_text().replace("../core/", "")
     (work / "harness.c").write_text(src)
-    vid_h = (work / "vid.h").read_text().replace("#define VID_BYTES 32000", "#define VID_BYTES 64000")
-    (work / "vid.h").write_text(vid_h)
-    vid_c = (work / "vid.c").read_text().replace("planes == 1 ? 400 : 200", "planes == 1 ? 400 : 240")
-    (work / "vid.c").write_text(vid_c)
-    subprocess.run(["gcc", "-O1", "-w", "-std=gnu99", "-D_POSIX_C_SOURCE=200809L", "-o", "harness",
+    subprocess.run(["gcc", "-O1", "-w", "-std=gnu99", "-D_POSIX_C_SOURCE=200809L", "-DVID_BYTES=64000",
+                    "-DVID_MAXROWS=512", "-o", "harness",
                     "uxn.c", "dev.c", "vid.c", "file.c", "audio.c", "harness.c"], cwd=work, check=True)
 
 
@@ -68,7 +65,7 @@ def main():
             rom = subprocess.run([str(ROOT / "uxncli"), str(ROOT / "drifloon.rom")], input=src.encode(),
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=work).stdout
             (work / (name + ".rom")).write_bytes(rom)
-            subprocess.run(["./harness", "-n", "-f", "3", "-d", name + ".txt", name + ".rom"], cwd=work,
+            subprocess.run(["./harness", "-a", "384", "240", "-n", "-f", "3", "-d", name + ".txt", name + ".rom"], cwd=work,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             rows = (work / (name + ".txt")).read_text().split("\n")[:H]
             img = Image.new("RGB", (W, H))

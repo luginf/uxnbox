@@ -12,8 +12,8 @@ trap 'rm -rf "$W"' EXIT
 UXN11=${UXN11:-$W/uxn11}
 [ -d "$UXN11" ] || git clone -q --depth 1 https://git.sr.ht/~rabbits/uxn11 "$UXN11"
 
-gcc -O1 -Wall -Wextra -std=c99 -pedantic -D_POSIX_C_SOURCE=200809L -o "$W/HARNESS" \
-    "$ROOT"/uxn.c "$ROOT"/dev.c "$ROOT"/vid.c "$ROOT"/file.c "$ROOT"/audio.c "$HERE"/harness.c
+gcc -O1 -Wall -Wextra -std=c99 -pedantic -D_POSIX_C_SOURCE=200809L -DVID_BYTES=81920 -DVID_MAXROWS=512 -o "$W/HARNESS" \
+    "$ROOT"/core/uxn.c "$ROOT"/core/dev.c "$ROOT"/core/vid.c "$ROOT"/core/file.c "$ROOT"/core/audio.c "$HERE"/harness.c
 python3 -I "$HERE/mkref.py" "$UXN11/src/uxn11.c" "$W/refscreen.c"
 gcc -O1 -w -D_GNU_SOURCE "$W/refscreen.c" -o "$W/refscreen" -lutil
 H=$W/HARNESS
@@ -21,6 +21,9 @@ fails=0
 check() { # nom, sortie : au moins un "pass" et aucun "fail"
     if echo "$2" | grep -q fail || ! echo "$2" | grep -q pass; then echo "ECHEC $1"; echo "$2" | grep fail | head -3; fails=$((fails+1)); else echo "ok    $1"; fi
 }
+
+gcc -O1 -Wall -Wextra -o "$W/MULDIV" "$ROOT"/core/audio.c "$ROOT"/core/uxn.c "$HERE"/muldiv_test.c
+check muldiv "$("$W/MULDIV" 2>&1)"
 
 for t in opctest system; do
     uxnasm "$UXN11/etc/tests/$t.tal" "$W/$t.rom" >/dev/null
@@ -71,5 +74,20 @@ while [ $i -le 20 ]; do
     i=$((i+1))
 done
 [ $bad -eq 0 ] && echo "ok    20 roms aleatoires (basse resolution)" || fails=$((fails+1))
+
+# plans separes (Amiga) : memes images que la reference, PAL 640x256, 320x256 et entrelace 640x512
+for geom in "640 256" "320 256" "640 512"; do
+    set -- $geom
+    i=1
+    bad=0
+    while [ $i -le 15 ]; do
+        python3 -I "$HERE/genrom.py" $i "$W/p.rom" $1 $2
+        "$H" -a $1 $2 -n -d "$W/p.mine" "$W/p.rom" >/dev/null 2>"$W/err" || true
+        "$W/refscreen" "$W/p.rom" 0 > "$W/p.ref"
+        if ! python3 -I "$HERE/cmpdump.py" "$W/p.mine" "$W/p.ref" >/dev/null || [ -s "$W/err" ]; then echo "ECHEC rom plans separes $1x$2 $i"; bad=$((bad+1)); fi
+        i=$((i+1))
+    done
+    [ $bad -eq 0 ] && echo "ok    15 roms aleatoires (plans separes $1x$2)" || fails=$((fails+1))
+done
 
 [ $fails -eq 0 ] && echo "TOUT PASSE" || { echo "$fails ECHEC(S)"; exit 1; }

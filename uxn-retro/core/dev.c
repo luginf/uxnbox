@@ -170,14 +170,25 @@ screen_auto(void)
 
 /* ---- Datetime ---- */
 
+#ifdef UXN_OWN_DATETIME
+extern void frontend_localtime(struct tm *tm);
+#endif
+
 static int
 date_byte(int port)
 {
+#ifdef UXN_OWN_DATETIME
+	/* le frontend fournit l'heure locale (evite localtime, qui exige locale.library sur Amiga) */
+	struct tm tmv, *tm = &tmv;
+	memset(&tmv, 0, sizeof tmv);
+	frontend_localtime(&tmv);
+#else
 	time_t t = time(NULL);
 	struct tm *tm = localtime(&t);
-	int year, yday;
 	static struct tm zero;
 	if(!tm) tm = &zero;
+#endif
+	int year, yday;
 	year = tm->tm_year + 1900;
 	yday = tm->tm_yday;
 	switch(port) {

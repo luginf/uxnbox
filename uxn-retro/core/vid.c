@@ -24,9 +24,9 @@ static const u8 blend_lut[16][2][4] = {
 
 static u8 *scr;
 static u8 lay[2][VID_BYTES]; /* 0 = fond, 1 = premier plan */
-static int planes, line_b, step_sh; /* step_sh : log2 des octets par groupe de 16 pixels */
+static int planes, line_b, step_sh, p1; /* step_sh : log2 des octets par groupe de 16 pixels ; p1 : decalage du plan 1 */
 static u8 rev[256];
-static long row_off[400]; /* offset de chaque ligne */
+static long row_off[VID_MAXROWS]; /* offset de chaque ligne */
 static const u8 mod5[16] = {0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0}; /* blend % 5 != 0 */
 
 void
@@ -36,19 +36,46 @@ vid_clear(void)
 	memset(scr, 0, VID_BYTES);
 }
 
+/* Disposition entrelacee de l'Atari ST : nplanes = 4 (basse resolution, seuls les plans 0 et 1
+   servent), 2 (moyenne resolution) ou 1 (haute resolution, monochrome) */
 void
-vid_init(u8 *s, int nplanes)
+vid_layout_st(struct vid_layout *l, int nplanes)
+{
+	l->planes = nplanes == 1 ? 1 : 2;
+	l->maxw = nplanes == 4 ? 320 : 640;
+	l->maxh = nplanes == 1 ? 400 : 200;
+	l->line_b = nplanes == 1 ? 80 : 160;
+	l->step_sh = nplanes == 4 ? 3 : nplanes;
+	l->p1 = 2;
+}
+
+/* Disposition en plans separes (Amiga) : le plan 1 suit le plan 0 en memoire,
+   chaque plan fait (w / 8) * h octets. nplanes = 1 ou 2. */
+void
+vid_layout_planar(struct vid_layout *l, int w, int h, int nplanes)
+{
+	l->planes = nplanes == 1 ? 1 : 2;
+	l->maxw = w;
+	l->maxh = h;
+	l->line_b = w >> 3;
+	l->step_sh = 1;
+	l->p1 = (w >> 3) * h;
+}
+
+void
+vid_init(u8 *s, const struct vid_layout *l)
 {
 	int i, j, v;
 	scr = s;
-	planes = nplanes;
-	vid_maxw = planes == 4 ? 320 : 640;
-	vid_maxh = planes == 1 ? 400 : 200;
+	planes = l->planes;
+	vid_maxw = l->maxw;
+	vid_maxh = l->maxh;
 	vid_w = vid_maxw;
 	vid_h = vid_maxh;
-	line_b = planes == 1 ? 80 : 160;
-	step_sh = planes == 4 ? 3 : planes;
-	for(i = 0; i < 400; i++)
+	line_b = l->line_b;
+	step_sh = l->step_sh;
+	p1 = l->p1;
+	for(i = 0; i < VID_MAXROWS; i++)
 		row_off[i] = (long)i * line_b;
 	for(i = 0; i < 256; i++) {
 		for(v = 0, j = 0; j < 8; j++)
@@ -89,12 +116,12 @@ put_bits(int layer, int row, int col, int mask, int b0, int b1)
 	f0 = lay[1][o];
 	g0 = lay[0][o];
 	if(planes >= 2) {
-		lay[layer][o + 2] = (lay[layer][o + 2] & keep) | b1;
-		f1 = lay[1][o + 2];
-		g1 = lay[0][o + 2];
+		lay[layer][o + p1] = (lay[layer][o + p1] & keep) | b1;
+		f1 = lay[1][o + p1];
+		g1 = lay[0][o + p1];
 		m = (f0 | f1) ^ 0xff;
 		scr[o] = f0 | (g0 & m);
-		scr[o + 2] = f1 | (g1 & m);
+		scr[o + p1] = f1 | (g1 & m);
 	} else
 		scr[o] = f0 | g0;
 }
@@ -107,11 +134,11 @@ put_full(int layer, int o, int b0, int b1)
 	lay[layer][o] = b0;
 	f0 = lay[1][o];
 	if(planes >= 2) {
-		lay[layer][o + 2] = b1;
-		f1 = lay[1][o + 2];
+		lay[layer][o + p1] = b1;
+		f1 = lay[1][o + p1];
 		m = (f0 | f1) ^ 0xff;
 		scr[o] = f0 | (lay[0][o] & m);
-		scr[o + 2] = f1 | (lay[0][o + 2] & m);
+		scr[o + p1] = f1 | (lay[0][o + p1] & m);
 	} else
 		scr[o] = f0 | lay[0][o];
 }
@@ -195,7 +222,7 @@ static int
 plane_bit(const u8 *mem, int o, int bit)
 {
 	int v = (mem[o] >> bit) & 1;
-	if(planes >= 2) v += 2 * ((mem[o + 2] >> bit) & 1);
+	if(planes >= 2) v += 2 * ((mem[o + p1] >> bit) & 1);
 	return v;
 }
 

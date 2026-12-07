@@ -1,41 +1,41 @@
 # uxnbox
 
-Petits projets autour de la plateforme [Varvara/Uxn](https://wiki.xxiivv.com/site/uxntal.html) de Hundredrabbits.
+Small projects around the [Varvara/Uxn](https://wiki.xxiivv.com/site/uxntal.html) platform by Hundred Rabbits. Français : [README-fr.md](README-fr.md).
 
-| Dossier | Contenu |
+| Folder | Contents |
 |---|---|
-| [`xo/`](xo/) | Morpion 3×3 et 5×5 contre l'ordinateur (Uxntal) |
-| [`defender/`](defender/) | Shoot'em up horizontal (Uxntal) |
-| [`uxntari/`](uxntari/) | Une VM uxn/varvara pour Atari ST, en C (`UXN.PRG` fourni) |
-| [`uxntracker/`](uxntracker/) | Tracker 4 voies (carré AY + instruments type SID), lit et écrit le format `.cct` de ChooChooTracker (Uxntal) |
+| [`xo/`](xo/) | Tic-tac-toe, 3×3 and 5×5, against the computer (Uxntal) |
+| [`defender/`](defender/) | Side-scrolling shoot'em up (Uxntal) |
+| [`uxn-retro/`](uxn-retro/) | Uxn/Varvara emulators (virtual machines) for 16-bit retro computers, in C, over one shared core: **uxntari, for the Atari ST** (`UXN.PRG` included), and an Amiga port (`UXN.AMI`). |
+| [`uxntracker/`](uxntracker/) | 4-voice tracker (AY square + SID-style instruments), reads and writes the `.cct` format of ChooChooTracker (Uxntal) |
 
-## Outils à la racine
+## Tools at the root
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `uxn11` | VM graphique (X11), compilée depuis [`~rabbits/uxn11`](https://git.sr.ht/~rabbits/uxn11) |
-| `uxn2` | VM graphique (SDL2), source dans `src/uxn2.c` (fork de [`~rabbits/uxn2`](https://git.sr.ht/~rabbits/uxn2) avec les options `-2x` / `-3x` pour le zoom) |
-| `uxncli` | VM sans affichage (terminal), compilée depuis [`~rabbits/uxncli`](https://git.sr.ht/~rabbits/uxncli) |
-| `drifblim.rom` | Assembleur pour uxn11 / uxn2 (fichiers en entrée et sortie) |
-| `drifloon.rom` | Assembleur pour uxncli (stdin vers stdout) |
+| `uxn11` | Graphical VM (X11), built from [`~rabbits/uxn11`](https://git.sr.ht/~rabbits/uxn11) |
+| `uxn2` | Graphical VM (SDL2), source in `src/uxn2.c` (fork of [`~rabbits/uxn2`](https://git.sr.ht/~rabbits/uxn2) with `-2x` / `-3x` zoom options) |
+| `uxncli` | Headless VM (terminal), built from [`~rabbits/uxncli`](https://git.sr.ht/~rabbits/uxncli) |
+| `drifblim.rom` | Assembler for uxn11 / uxn2 (input and output files) |
+| `drifloon.rom` | Assembler for uxncli (stdin to stdout) |
 
-Chaque projet se compile avec son propre `Makefile`, qui utilise ces outils (`../uxncli`, `../drifloon.rom`).
+Each project is built with its own `Makefile`, which uses these tools (`../uxncli`, `../drifloon.rom`).
 
-## Lancer une ROM
+## Run a ROM
 
 ```sh
 ./uxn11 rom.rom
-./uxn2 -2x rom.rom    # zoom ×2 (-3x pour ×3)
+./uxn2 -2x rom.rom    # zoom x2 (-3x for x3)
 ```
 
-## Assembler un fichier .tal
+## Assemble a .tal file
 
 ```sh
-./uxn11 drifblim.rom source.tal sortie.rom                  # avec affichage
-cat source.tal | ./uxncli drifloon.rom > sortie.rom         # sans affichage (ne pas utiliser 2>&1)
+./uxn11 drifblim.rom source.tal output.rom                  # with a display
+cat source.tal | ./uxncli drifloon.rom > output.rom         # headless (do not use 2>&1)
 ```
 
-## Recompiler les VM
+## Rebuild the VMs
 
 ```sh
 cc -DNDEBUG -O2 -g0 -s src/uxn11.c -lX11 -lutil -o uxn11                                   # libx11-dev

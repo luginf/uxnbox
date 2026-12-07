@@ -22,4 +22,13 @@ int audio_position(int voice);             /* port position */
    vol : volume lineaire 0-15 (maximum des deux canaux, enveloppe comprise). */
 int audio_voice(int voice, int *noise, long *hz, long *rate, int *vol);
 
+/* Pour un frontend qui rejoue lui-meme l'echantillon (Amiga) : audio_serial change a chaque
+   ecriture du port pitch (nouvelle note). audio_sample renvoie 0 si la voix est muette, sinon
+   l'echantillon dans la RAM (addr, len : un cycle unique si len <= 256, une note), repeat,
+   sps : echantillons de la source par seconde, lvol et rvol : niveau de chaque cote, 0 a 255,
+   enveloppe comprise. */
+unsigned long muldiv(unsigned long a, unsigned long b, unsigned long c); /* a * b / c sur 64 bits */
+int audio_serial(int voice);
+int audio_sample(int voice, int *addr, long *len, int *repeat, long *sps, int *lvol, int *rvol);
+
 #endif
