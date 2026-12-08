@@ -41,6 +41,7 @@ static u8 vram[VID_BYTES];   /* image du noyau, plans separes */
 static u8 shadow[VID_BYTES]; /* ce qui est deja dans la memoire VGA */
 static struct vid_layout lay;
 static int quit;
+static int zoom_req; /* F2 : zoom suivant */
 static int gfx_on;
 
 /* ---- Clavier : IRQ1 ---- */
@@ -124,6 +125,7 @@ scan_event(int s)
 		return;
 	}
 	if(code == 0x44 && !up) { quit = 1; return; } /* F10 : quitter la ROM */
+	if(code == 0x3c && !up) { zoom_req = 1; return; } /* F2 : zoom 1, 2, 3 */
 	b = scan_button(code);
 	if(b) {
 		if(up) kbd_pad &= ~b;
@@ -253,6 +255,42 @@ apply_palette(void)
 }
 
 static void
+build_ztab(void)
+{
+	int b, i, j;
+	for(b = 0; b < 256; b++) {
+		unsigned long v = 0;
+		for(i = 7; i >= 0; i--)
+			for(j = 0; j < zoom; j++) v = v << 1 | ((b >> i) & 1);
+		ztab[b] = v;
+	}
+}
+
+/* Taille maximale de l'ecran Varvara pour le zoom courant (le tampon, lui, est dimensionne pour zoom 1) */
+static void
+apply_zoom_size(void)
+{
+	vid_maxw = (scr_w / zoom) & ~15;
+	vid_maxh = scr_h / zoom;
+	vid_resize(vid_w, vid_h);
+}
+
+/* F2 : zoom suivant en direct, comme F1 dans uxnemu */
+static void
+change_zoom(void)
+{
+	static u8 zero[640];
+	int y, plb = scr_w >> 3;
+	if(lowres) return; /* 320x200 : pas de place pour agrandir */
+	zoom = zoom % 3 + 1;
+	build_ztab();
+	apply_zoom_size();
+	memset(shadow, 0, sizeof shadow);
+	outportw(0x3c4, 0x0f02);
+	for(y = 0; y < scr_h; y++) dosmemput(zero, plb, 0xa0000 + y * plb);
+}
+
+static void
 gfx_open(void)
 {
 	bios_mode(lowres ? 0x0d : 0x12);
@@ -274,25 +312,26 @@ static void
 blit(void)
 {
 	int p, y, k, lb = lay.line_b, plb = scr_w >> 3;
+	int nb = lb < plb / zoom ? lb : plb / zoom, ny = vid_h < scr_h / zoom ? vid_h : scr_h / zoom;
 	u8 row[80];
 	for(p = 0; p < 2; p++) {
 		int off = p ? lay.p1 : 0;
 		outportw(0x3c4, 0x0002 | ((1 << p) << 8));
-		for(y = 0; y < vid_h; y++) {
+		for(y = 0; y < ny; y++) {
 			int o = off + y * lb;
-			if(memcmp(vram + o, shadow + o, lb)) {
-				memcpy(shadow + o, vram + o, lb);
+			if(memcmp(vram + o, shadow + o, nb)) {
+				memcpy(shadow + o, vram + o, nb);
 				if(zoom == 1) {
-					dosmemput(vram + o, lb, 0xa0000 + y * lb);
+					dosmemput(vram + o, nb, 0xa0000 + y * plb);
 					continue;
 				}
-				for(k = 0; k < lb; k++) {
+				for(k = 0; k < nb; k++) {
 					unsigned long v = ztab[vram[o + k]];
 					int j;
 					for(j = 0; j < zoom; j++) row[k * zoom + j] = v >> (8 * (zoom - 1 - j));
 				}
 				for(k = 0; k < zoom; k++)
-					dosmemput(row, lb * zoom, 0xa0000 + (y * zoom + k) * plb);
+					dosmemput(row, nb * zoom, 0xa0000 + (y * zoom + k) * plb);
 			}
 		}
 	}
@@ -530,9 +569,12 @@ run_rom(const char *rom, int argc, char **argv)
 	on_stderr = out_stderr;
 	on_palette = apply_palette;
 	if(!dev_load(rom)) return 0;
-	vid_layout_planar(&lay, (scr_w / zoom) & ~15, scr_h / zoom, 2);
+	vid_layout_planar(&lay, scr_w, scr_h, 2); /* tampon pour zoom 1 : le zoom peut changer en cours de route */
 	gfx_open();
 	vid_init(vram, &lay);
+	apply_zoom_size();
+	vid_resize(vid_maxw, vid_maxh);
+	zoom_req = 0;
 	kb_hook();
 	mouse_init();
 	sb_open();
@@ -554,6 +596,10 @@ run_rom(const char *rom, int argc, char **argv)
 		next += UCLOCKS_PER_SEC / 60;
 		if(now > next + UCLOCKS_PER_SEC / 10) next = now; /* tres en retard : on repart */
 		poll_keys();
+		if(zoom_req) {
+			zoom_req = 0;
+			change_zoom();
+		}
 		poll_mouse();
 		sync_pad();
 		screen_frame();
@@ -647,7 +693,7 @@ choose_rom(int n)
 			cprintf("UXN - choose a ROM\r\n");
 			for(i = top; i < top + nv; i++) draw_entry(i, sel, top);
 			gotoxy(1, 3 + LIST_ROWS + 1);
-			cprintf("Up/Down: choose  Return: run or open [folder]\r\nBackspace: parent folder  Esc: quit");
+			cprintf("Up/Down: choose  Return: run or open [folder]\r\nBackspace: parent folder  Esc: quit\r\nZ: zoom x%d%s  (F2 in a ROM)", zoom, lowres ? " (low-res: fixed)" : "");
 			redraw = 0;
 		}
 		c = getch();
@@ -665,7 +711,11 @@ choose_rom(int n)
 			}
 		} else if(c == 13) return sel;
 		else if(c == 8 && !at_root()) return -2;
-		else if(c == 27) return -1;
+		else if((c == 'z' || c == 'Z') && !lowres) {
+			zoom = zoom % 3 + 1;
+			build_ztab();
+			redraw = 1;
+		} else if(c == 27) return -1;
 	}
 }
 #undef sel
@@ -675,7 +725,7 @@ int
 main(int argc, char **argv)
 {
 	int n, i;
-	int zset = 0, b;
+	int zset = 0;
 	while(argc > 1 && argv[1][0] == '-') {
 		if(!strcmp(argv[1], "-l")) {
 			lowres = 1;
@@ -695,15 +745,7 @@ main(int argc, char **argv)
 	}
 	if(zoom < 1 || zoom > 3) zoom = 2;
 	if(lowres && !zset) zoom = 1;
-	for(b = 0; b < 256; b++) {
-		unsigned long v = 0;
-		int i;
-		for(i = 7; i >= 0; i--) {
-			int j;
-			for(j = 0; j < zoom; j++) v = v << 1 | ((b >> i) & 1);
-		}
-		ztab[b] = v;
-	}
+	build_ztab();
 	atexit(cleanup);
 	signal(SIGINT, on_signal); /* Ctrl+C est le bouton A + C : ne pas quitter avec le crochet en place */
 	signal(SIGTERM, on_signal);
