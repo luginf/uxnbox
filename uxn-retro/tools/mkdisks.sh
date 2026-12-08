@@ -60,7 +60,8 @@ uxn-retro : Uxn/Varvara pour Amiga (UXN.AMI)
 https://github.com/luginf/uxnbox
 
 Demarrez sur cette disquette (Kickstart 2.0 ou plus, Workbench inutile) : un menu
-liste les ROM, tapez un numero puis Return. F10 (ou Amiga droite + Q) revient au menu.
+liste les ROM et les tiroirs (nom/) ; tapez un numero puis Return (0 = tiroir parent). Les ROM
+d'exemple sont dans le tiroir ROMS. F10 (ou Amiga droite + Q) revient au menu.
 Avec un Workbench : UXN.AMI [-h] [rom.rom]. Sans ROM, un selecteur de fichiers
 s'ouvre (asl.library). -h : 640x256. Manette : fleches, Control = A, Alt = B,
 Shift = Select, Aide = Start.
@@ -68,7 +69,7 @@ EOT
 : > "$W/startup"
 echo "UXN.AMI" >> "$W/startup"
 set -- UXN.AMI="$ROOT/UXN.AMI" README="$W/README" LICENSE="$ROOT/LICENSE" NOTICE="$ROOT/NOTICE" "S/Startup-sequence=$W/startup"
-for r in $ROMS; do set -- "$@" "${r##*:}=${r%%:*}"; done
+for r in $ST_ROMS; do set -- "$@" "ROMS/${r##*:}=${r%%:*}"; done
 python3 "$HERE/mkadf.py" "$OUT/UXN-AMIGA.adf" UXN "$@"
 
 # ---- PC DOS : disquette 1,44 Mo, UXN.EXE + CWSDPMI.EXE (inchange, avec sa documentation) ----
@@ -76,7 +77,8 @@ cat > "$W/README.TXT" <<'EOT'
 uxn-retro : Uxn/Varvara pour PC DOS (386 ou plus, VGA, DJGPP)
 https://github.com/luginf/uxnbox
 
-Lancez UXN.EXE depuis le DOS : sans argument, un menu liste les .ROM du dossier courant.
+Lancez UXN.EXE depuis le DOS : sans argument, un menu liste les dossiers [..] et les .ROM du dossier
+courant (les ROM d'exemple sont dans ROMS : Return pour ouvrir, Backspace pour remonter).
 UXN.EXE [-l] [-z 1|2|3] rom.rom [args]   -l : 320x200 (mode 0Dh) au lieu de 640x480 (mode 12h).
 Zoom : -z N agrandit chaque pixel N fois (2 par defaut ; -z 1 pour les ecrans de ROM plus grands que 320x240).
 Manette : fleches, Control = A, Alt = B, Shift = Select, F1 = Start. F10 quitte la ROM.
@@ -96,7 +98,8 @@ if [ -f "$CWSDPMI_DIR/CWSDPMI.EXE" ] && [ -f "$CWSDPMI_DIR/cwsdpmi.doc" ]; then
 else
     echo "attention : CWSDPMI.EXE absent de $CWSDPMI_DIR, image DOS sans lui" >&2
 fi
-for r in $ROMS; do mcopy -i "$DOS" "${r%%:*}" "::${r##*:}"; done
+mmd -i "$DOS" ::ROMS
+for r in $ST_ROMS; do mcopy -i "$DOS" "${r%%:*}" "::ROMS/${r##*:}"; done
 mcopy -i "$DOS" "$W/README.TXT" ::README.TXT
 mcopy -i "$DOS" "$ROOT/LICENSE" ::LICENSE.TXT
 mcopy -i "$DOS" "$ROOT/NOTICE" ::NOTICE.TXT

@@ -420,6 +420,22 @@ list_rows(int top)
 	return n < LIST_ROWS ? n : LIST_ROWS;
 }
 
+/* Ecrit l'entree i a sa ligne, sans effacer l'ecran (evite le clignotement) */
+static void
+draw_row(int i, int sel, int top)
+{
+	char pos[5] = {27, 'Y', 0, 32, 0};
+	int l = (int)strlen(rom_names[i]) + (rom_isdir[i] ? 2 : 0);
+	pos[2] = (char)(32 + 2 + i - top);
+	Cconws(pos);
+	Cconws(i == sel ? "\033p  " : "  ");
+	if(rom_isdir[i]) Cconws("[");
+	Cconws(rom_names[i]);
+	if(rom_isdir[i]) Cconws("]");
+	Cconws(i == sel ? "  \033q" : "  ");
+	for(; l < 13; l++) Cconws(" ");
+}
+
 static void
 draw_list(int sel, int top)
 {
@@ -429,11 +445,8 @@ draw_list(int sel, int top)
 	Cconws("\033b\003\033c0");
 	Cconws("\033E\033f UXN - choose a ROM\r\n\r\n");
 	for(i = top; i < top + nv; i++) {
-		Cconws(i == sel ? "\033p  " : "  ");
-		if(rom_isdir[i]) Cconws("[");
-		Cconws(rom_names[i]);
-		if(rom_isdir[i]) Cconws("]");
-		Cconws(i == sel ? "  \033q\r\n" : "\r\n");
+		draw_row(i, sel, top);
+		Cconws("\r\n");
 	}
 	Cconws("\r\n Up/Down, Return or click: run\r\n [folder]: open  Backspace: back\r\n\r\n ");
 	if(planes != 1) {
@@ -478,17 +491,32 @@ click_at(int x, int y, int top)
 static int
 select_rom(void)
 {
-	int redraw = 1, prev = 1;
+	int redraw = 1, prev = 1, shown_sel = 0, shown_top = 0;
 #define sel list_sel
 #define top list_top
 	if(sel >= rom_count) sel = top = 0;
 	linea_init();
 	for(;;) {
 		int scan, ascii, btn;
-		if(redraw) {
+		if(redraw == 1) {
 			draw_list(sel, top);
 			redraw = 0;
+		} else if(redraw == 2) { /* seule la selection a change : deux lignes, sans effacer l'ecran */
+			hide_cursor();
+			Cconws("\033f");
+			if(top != shown_top) {
+				int i, nv = list_rows(top);
+				for(i = top; i < top + nv; i++) draw_row(i, sel, top);
+			} else {
+				draw_row(shown_sel, sel, top);
+				draw_row(sel, sel, top);
+			}
+			Cconws("\033f");
+			show_cursor();
+			redraw = 0;
 		}
+		shown_sel = sel;
+		shown_top = top;
 		if(!Cconis()) {
 			Vsync();
 			btn = MOUSE_BT & 1;
@@ -514,7 +542,7 @@ select_rom(void)
 		if(scan == 0x50 && sel < rom_count - 1) sel++;
 		if(sel < top) top = sel;
 		if(sel >= top + LIST_ROWS) top = sel - LIST_ROWS + 1;
-		redraw = 1;
+		redraw = (scan == 0x48 || scan == 0x50) ? 2 : 1;
 	}
 }
 #undef sel

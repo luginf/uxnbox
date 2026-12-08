@@ -12,6 +12,9 @@
 #include <signal.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <strings.h>
 #include <conio.h>
 #include <pc.h>
 #include <dos.h>
@@ -568,47 +571,107 @@ run_rom(const char *rom, int argc, char **argv)
 
 /* ---- Selecteur de ROM (mode texte) et demarrage ---- */
 
-#define MAX_ROMS 64
+#define MAX_ROMS 128
+#define LIST_ROWS 20
 static char roms[MAX_ROMS][16];
+static char rom_isdir[MAX_ROMS];
+static int list_sel, list_top;
 
+static int
+at_root(void)
+{
+	char cwd[PATH_MAX];
+	return !getcwd(cwd, sizeof cwd) || strlen(cwd) <= 3;
+}
+
+/* Dossiers d'abord ("..", sauf a la racine, en tete), puis les .ROM, chacun par ordre alphabetique */
 static int
 scan_roms(void)
 {
 	DIR *d = opendir(".");
 	struct dirent *e;
-	int n = 0;
-	if(!d) return 0;
+	int n = 0, i, j, first;
+	if(!at_root()) {
+		strcpy(roms[0], "..");
+		rom_isdir[n++] = 1;
+	}
+	first = n;
+	if(!d) return n;
 	while((e = readdir(d)) && n < MAX_ROMS) {
 		size_t l = strlen(e->d_name);
-		if(l > 4 && l < sizeof roms[0] && !strcasecmp(e->d_name + l - 4, ".rom"))
-			strcpy(roms[n++], e->d_name);
+		struct stat st;
+		if(e->d_name[0] == '.' || l >= sizeof roms[0]) continue;
+		if(stat(e->d_name, &st) == 0 && S_ISDIR(st.st_mode)) {
+			strcpy(roms[n], e->d_name);
+			rom_isdir[n++] = 1;
+		} else if(l > 4 && !strcasecmp(e->d_name + l - 4, ".rom")) {
+			strcpy(roms[n], e->d_name);
+			rom_isdir[n++] = 0;
+		}
 	}
 	closedir(d);
+	for(i = first + 1; i < n; i++) { /* tri par insertion */
+		char nm[16], dir = rom_isdir[i];
+		strcpy(nm, roms[i]);
+		for(j = i; j > first && (rom_isdir[j - 1] < dir || (rom_isdir[j - 1] == dir && strcasecmp(roms[j - 1], nm) > 0)); j--) {
+			strcpy(roms[j], roms[j - 1]);
+			rom_isdir[j] = rom_isdir[j - 1];
+		}
+		strcpy(roms[j], nm);
+		rom_isdir[j] = dir;
+	}
 	return n;
 }
 
+static void
+draw_entry(int i, int sel, int top)
+{
+	char buf[20];
+	sprintf(buf, rom_isdir[i] ? "[%s]" : "%s", roms[i]);
+	gotoxy(1, 3 + i - top);
+	if(i == sel) textattr(0x70);
+	cprintf(" %-16s", buf);
+	textattr(0x07);
+}
+
+/* Renvoie l'indice choisi, -1 pour quitter, -2 pour le dossier parent (Backspace) */
 static int
 choose_rom(int n)
 {
-	int sel = 0, i, c;
+	int i, c, nv, redraw = 1;
+#define sel list_sel
+#define top list_top
+	if(sel >= n) sel = top = 0;
 	for(;;) {
-		clrscr();
-		cprintf("UXN - choose a ROM\r\n\r\n");
-		for(i = 0; i < n; i++) {
-			if(i == sel) textattr(0x70);
-			cprintf(" %-14s\r\n", roms[i]);
-			textattr(0x07);
+		nv = n - top < LIST_ROWS ? n - top : LIST_ROWS;
+		if(redraw) {
+			clrscr();
+			cprintf("UXN - choose a ROM\r\n");
+			for(i = top; i < top + nv; i++) draw_entry(i, sel, top);
+			gotoxy(1, 3 + LIST_ROWS + 1);
+			cprintf("Up/Down: choose  Return: run or open [folder]\r\nBackspace: parent folder  Esc: quit");
+			redraw = 0;
 		}
-		cprintf("\r\nUp/Down: choose   Return: run   Esc: quit\r\n");
 		c = getch();
 		if(c == 0) {
+			int old = sel, oldtop = top;
 			c = getch();
 			if(c == 0x48 && sel > 0) sel--;
 			else if(c == 0x50 && sel < n - 1) sel++;
+			if(sel < top) top = sel;
+			if(sel >= top + LIST_ROWS) top = sel - LIST_ROWS + 1;
+			if(top != oldtop) redraw = 1; /* defilement : on redessine tout */
+			else if(old != sel) { /* sinon deux lignes, sans effacer l'ecran */
+				draw_entry(old, sel, top);
+				draw_entry(sel, sel, top);
+			}
 		} else if(c == 13) return sel;
+		else if(c == 8 && !at_root()) return -2;
 		else if(c == 27) return -1;
 	}
 }
+#undef sel
+#undef top
 
 int
 main(int argc, char **argv)
@@ -660,7 +723,16 @@ main(int argc, char **argv)
 		puts("usage: UXN [-l] [-z N] rom.rom [args]   (or put .ROM files in this folder)");
 		return 5;
 	}
-	while((i = choose_rom(n)) >= 0) {
+	for(;;) {
+		i = choose_rom(n);
+		if(i == -1) break;
+		if(i == -2) i = 0; /* Backspace : le premier element est ".." hors racine */
+		if(rom_isdir[i]) {
+			chdir(roms[i]);
+			list_sel = list_top = 0;
+			n = scan_roms();
+			continue;
+		}
 		clrscr();
 		if(!run_rom(roms[i], 0, NULL)) printf("Could not load %s\n", roms[i]);
 	}

@@ -620,25 +620,33 @@ close_libs(void)
 	if(IntuitionBase) CloseLibrary((struct Library *)IntuitionBase);
 }
 
-/* ---- Menu texte : liste les .rom du dossier courant, on tape un numero ---- */
+/* ---- Menu texte : liste les tiroirs et les .rom du tiroir courant, on tape un numero ---- */
 
-#define MENU_MAX 40
+#define MENU_MAX 64
 static char menu_names[MENU_MAX][32];
+static char menu_isdir[MENU_MAX];
 
 static int
 menu_scan(void)
 {
 	BPTR lock = Lock((STRPTR) "", ACCESS_READ);
 	struct FileInfoBlock *fib;
-	int n = 0;
+	int n = 0, pass;
 	if(!lock) return 0;
 	fib = AllocDosObject(DOS_FIB, NULL);
-	if(fib && Examine(lock, fib)) {
+	for(pass = 0; fib && pass < 2; pass++) { /* tiroirs d'abord, puis ROM */
+		if(!Examine(lock, fib)) break;
 		while(n < MENU_MAX && ExNext(lock, fib)) {
 			int l = strlen((const char *)fib->fib_FileName);
 			const char *e = (const char *)fib->fib_FileName + l - 4;
-			if(fib->fib_DirEntryType < 0 && l > 4 && l < 32 && (e[0] == '.') && (e[1] | 32) == 'r' && (e[2] | 32) == 'o' && (e[3] | 32) == 'm')
-				strcpy(menu_names[n++], (const char *)fib->fib_FileName);
+			if(l >= 32) continue;
+			if(pass == 0 && fib->fib_DirEntryType > 0 && strcmp((const char *)fib->fib_FileName, "S") && strcmp((const char *)fib->fib_FileName, "s")) {
+				strcpy(menu_names[n], (const char *)fib->fib_FileName);
+				menu_isdir[n++] = 1;
+			} else if(pass == 1 && fib->fib_DirEntryType < 0 && l > 4 && (e[0] == '.') && (e[1] | 32) == 'r' && (e[2] | 32) == 'o' && (e[3] | 32) == 'm') {
+				strcpy(menu_names[n], (const char *)fib->fib_FileName);
+				menu_isdir[n++] = 0;
+			}
 		}
 	}
 	if(fib) FreeDosObject(DOS_FIB, fib);
@@ -650,24 +658,57 @@ static void
 text_menu(void)
 {
 	char line[16];
-	int n = menu_scan(), i, k;
-	if(!n) {
-		puts("usage: UXN.AMI [-h] rom.rom [args]   (or put .rom files in this drawer)");
-		return;
-	}
+	int n, i, k;
+	BPTR start = CurrentDir(0), cur;
+	CurrentDir(start); /* on ne change de tiroir que par CurrentDir : on le remet en sortant */
+	cur = start;
 	for(;;) {
-		puts("\nUXN - choose a ROM");
-		for(i = 0; i < n; i++) printf(" %2d  %s\n", i + 1, menu_names[i]);
-		printf("\nNumber + Return to run, Return alone to quit: ");
+		int depth_up = 0;
+		n = menu_scan();
+		puts("\nUXN - choose a ROM   (name/ = drawer)");
+		for(i = 0; i < n; i += 2) {
+			printf(" %2d %-16s%s", i + 1, menu_names[i], menu_isdir[i] ? "/" : " ");
+			if(i + 1 < n) printf("  %2d %s%s", i + 2, menu_names[i + 1], menu_isdir[i + 1] ? "/" : "");
+			printf("\n");
+		}
+		if(!n) puts(" (no ROM here)");
+		{
+			BPTR par = ParentDir(cur);
+			if(par) {
+				UnLock(par);
+				depth_up = 1;
+			}
+		}
+		printf("\nNumber + Return to run/open%s, Return alone to quit: ", depth_up ? ", 0 = parent drawer" : "");
 		fflush(stdout);
-		if(!fgets(line, sizeof line, stdin)) return;
+		if(!fgets(line, sizeof line, stdin)) break;
 		k = atoi(line);
+		if(k == 0 && line[0] == '0' && depth_up) {
+			BPTR par = ParentDir(cur);
+			if(par) {
+				CurrentDir(par);
+				if(cur != start) UnLock(cur);
+				cur = par;
+			}
+			continue;
+		}
 		if(k < 1 || k > n) {
-			if(line[0] == '\n' || line[0] == 0 || line[0] == 'q') return;
+			if(line[0] == '\n' || line[0] == 0 || line[0] == 'q') break;
+			continue;
+		}
+		if(menu_isdir[k - 1]) {
+			BPTR sub = Lock((STRPTR)menu_names[k - 1], ACCESS_READ);
+			if(sub) {
+				CurrentDir(sub);
+				if(cur != start) UnLock(cur);
+				cur = sub;
+			}
 			continue;
 		}
 		if(!run_rom(menu_names[k - 1], 0, NULL)) printf("Could not load %s\n", menu_names[k - 1]);
 	}
+	CurrentDir(start);
+	if(cur != start) UnLock(cur);
 }
 
 int
