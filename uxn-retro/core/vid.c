@@ -42,6 +42,7 @@ static int col_off[160]; /* offset d'un octet de 8 pixels dans une ligne : evite
 static int planes, line_b, step_sh, p1; /* step_sh : log2 des octets par groupe de 16 pixels ; p1 : decalage du plan 1 */
 static u8 rev[256];
 #ifdef VID_ASM
+static u8 tile_coef[2][16][8]; /* [couche][fusion] : K A B C du plan 0 puis du plan 1 (voir vid68k.S) */
 static u8 tile_ab[16][4]; /* par fusion, couche de fond, 1 bit : a0, b0, a1, b1 de vid_tile_rows */
 #endif
 static long row_off[VID_MAXROWS]; /* offset de chaque ligne */
@@ -111,6 +112,20 @@ vid_init(u8 *s, const struct vid_layout *l)
 		tile_ab[i][1] = a00;
 		tile_ab[i][2] = a10 ^ a11;
 		tile_ab[i][3] = a10;
+		for(j = 0; j < 2; j++) {
+			int pa[2][4], c;
+			for(c = 0; c < 4; c++) {
+				int v = blend_lut[i][j][c], idx = j ? v >> 2 : v;
+				pa[0][c] = (planes >= 2 ? idx & 1 : idx) ? 0xff : 0;
+				pa[1][c] = planes >= 2 && (idx & 2) ? 0xff : 0;
+			}
+			for(c = 0; c < 2; c++) {
+				tile_coef[j][i][c * 4] = pa[c][0];
+				tile_coef[j][i][c * 4 + 1] = pa[c][0] ^ pa[c][1];
+				tile_coef[j][i][c * 4 + 2] = pa[c][0] ^ pa[c][2];
+				tile_coef[j][i][c * 4 + 3] = pa[c][0] ^ pa[c][1] ^ pa[c][2] ^ pa[c][3];
+			}
+		}
 	}
 #endif
 	vid_clear();
@@ -166,6 +181,14 @@ put_bits(int layer, int row, int col, int mask, int b0, int b1)
 /* Octets entiers d'une ligne [cf0, cf1) : sans test de bord, les couches et l'ecran en pointeurs.
    Sur un 68000 chaque operation sur un int de 32 bits coute cher : ce chemin est la boucle chaude. */
 #ifdef VID_ASM
+struct tile_args { /* lu par vid_tile_gen : l'ordre est celui de vid68k.S */
+	u8 *target, *F, *G, *S;
+	const u8 *src;
+	long dir, stride, delta;
+	const u8 *coef, *rev;
+	long flags, shift;
+};
+void vid_tile_gen(const struct tile_args *a);
 void vid_tile_rows(u8 *G, u8 *F, u8 *S, const u8 *src, long dir, long stride, long a0, long b0, long a1, long b1);
 void vid_fill_pairs(u8 *G, u8 *F, u8 *S, long npairs, long stride, long full0w, long full1w, long nrows, long linestride);
 #endif
@@ -323,6 +346,26 @@ vid_tile(int x, int y, int addr, int ctrl)
 		const u8 *ab = tile_ab[blend];
 		vid_tile_rows(lay[0] + o, lay[1] + o, scr + o, ram + (flipy ? addr + 7 : addr), flipy ? -1 : 1, line_b,
 			ab[0], ab[1], ab[2], ab[3]);
+		return;
+	}
+#endif
+#ifdef VID_ASM
+	if(fast && planes >= 2 && p1 == 2 && addr >= 0 && addr <= 0xfff0) { /* tous les autres cas visibles en entier */
+		long o = row_off[y] + col_off[col0];
+		struct tile_args ta;
+		ta.target = (layer ? lay[1] : lay[0]) + o;
+		ta.F = lay[1] + o;
+		ta.G = lay[0] + o;
+		ta.S = scr + o;
+		ta.src = ram + (flipy ? addr + 7 : addr);
+		ta.dir = flipy ? -1 : 1;
+		ta.stride = line_b;
+		ta.delta = s ? col_off[col0 + 1] - col_off[col0] : 0;
+		ta.coef = tile_coef[layer][blend];
+		ta.rev = rev;
+		ta.flags = (twobpp ? 1 : 0) | (flipx ? 2 : 0) | (opaque ? 4 : 0);
+		ta.shift = s;
+		vid_tile_gen(&ta);
 		return;
 	}
 #endif

@@ -4,9 +4,9 @@
 /* Evaluateur dans le style de uxn11 (ISC) : un corps par opcode et par mode,
    pointeurs de pile sur 8 bits qui bouclent naturellement. */
 
-u8 ram[65536];
+u8 ram[65536] __attribute__((aligned(2))); /* adresse paire : l'assembleur fait des acces mot */
 u8 dev[256];
-u8 stk[2][256];
+u8 stk[2][256] __attribute__((aligned(2)));
 u8 sp[2];
 u8 (*on_dei)(u8 port);
 void (*on_deo)(u8 port);

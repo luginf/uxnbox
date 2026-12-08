@@ -56,7 +56,7 @@ run_vid(const char *name, long reps)
 	u8 *scr = (u8 *)(((long)raw + 255) & ~255L);
 	FILE *f;
 	uxn_reset(0);
-	for(i = 0; i < 16; i++) ram[0x2000 + i] = (u8)(0x3c ^ (i * 37));
+	for(i = 0; i < 32; i++) ram[0x2000 + i] = (u8)(0x3c ^ (i * 37));
 	vid_layout_st(&lay, name[4] == 'm' ? 2 : 4);
 	vid_init(scr, &lay);
 	vid_resize(160, 120);
@@ -73,6 +73,9 @@ run_vid(const char *name, long reps)
 	for(k = 0; k < 64; k++) vid_tile((int)((k % 18) * 8), (int)((k / 18) * 8 + 4), 0x2000 + (int)(k & 1), (int)(k & 15) | (((int)k & 16) << 1) | (((int)k >> 5) << 6));
 	for(k = 0; k < 24; k++) vid_fill((int)(k * 3), (int)(k * 3 + 17 + k), (int)(k * 2), (int)(k * 2 + 9), (int)(k & 1), (int)(k & 3));
 	for(k = 0; k < 64; k++) vid_tile((int)((k % 18) * 8), (int)((k / 18) * 8 + 40), 0x2000, (int)(k & 15) | (((int)k >> 4) << 4));
+	/* toutes les combinaisons de ctrl (couche, fusion, retournements, 2 bits), positions alignees ou non */
+	for(k = 0; k < 256; k++) vid_tile((int)((k * 5) % 150), (int)((k * 3) % 108), 0x2000 + (int)(k & 3), (int)k);
+	for(k = 0; k < 256; k++) vid_tile((int)((k % 19) * 8), (int)((k * 7) % 108), 0x2004, (int)k);
 	h = sum(scr, 32000L, 17);
 	printf("%s reps=%ld fill=%ld tile1bpp=%ld tile2bpp=%ld sum=%08lx\n", name, reps, t1 - t0, t2 - t1, t3 - t2, h);
 	f = fopen("RESULT.TXT", "a");
@@ -112,7 +115,16 @@ run(const char *rom, long reps, long frames)
 		for(i = 0; i < reps; i++) uxn_eval(0x100);
 	} else {
 		uxn_eval(0x100);
-		for(i = 0; i < frames; i++) screen_frame();
+		for(i = 0; i < frames; i++) {
+			if(reps) { /* reps > 0 : une partie scriptee (Start, puis tir et deplacements) */
+				if(i == 5) controller_down(0x08);
+				if(i == 6) controller_up(0x08);
+				if(i == 12) controller_down(0x01);
+				if(i % 16 == 8) controller_down(0x10);
+				if(i % 16 == 0) controller_up(0x10);
+			}
+			screen_frame();
+		}
 	}
 	t1 = now();
 	h = sum(ram, 65536L, 17);

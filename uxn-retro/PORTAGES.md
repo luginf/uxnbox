@@ -98,6 +98,39 @@ l'Amiga et le DOS).
    (`-DUXN_ASM -DVID_ASM`, `vid68k.S` se désactive de lui-même car `p1 != 2`), **mais n'a pas été
    exécuté** sous Amiberry. Le DOS (x86) garde le C.
 
+### Suite : Defender, tuile générale, opcodes 16 bits (2026-12-08, soir)
+
+Demande : mesurer Defender (jeu réellement utilisé) et étudier le portage des tuiles non alignées et en 2 bits.
+Defender n'utilise pas le chemin rapide de la première version (ses tuiles sont en 1 bit mais non opaques,
+fusion 5) : seul l'interpréteur et le remplissage en profitaient.
+
+- `vid_tile_gen` (`core/vid68k.S`) : une seule routine pour toutes les tuiles entièrement visibles (ST, basse
+  et moyenne résolution) : 1 ou 2 bits, fond ou premier plan, toutes fusions, retournements, aligné ou non.
+  Chaque plan de sortie est une fonction à 4 coefficients des deux bits du pixel (`K ^ (A&c0) ^ (B&c1) ^
+  (C&c0&c1)`, table `tile_coef` calculée à `vid_init`), ce qui évite les tests par couleur. Toutes les
+  combinaisons de `ctrl` (256) à des positions alignées ou non sont dans `@vid` : sommes identiques au C.
+- Opcodes 16 bits en assembleur à la main (INC2, NIP2, DUP2, SWP2, OVR2, ROT2, ADD2, SUB2, AND2, ORA2, EOR2,
+  EQU2, NEQ2, GTH2, LTH2, LDA2, STA2, JMP2, JCN2, STH2) avec accès mot quand l'indice de pile est pair (sinon
+  repli sur le code général). `ram` et `stk` sont donc alignés sur une adresse paire. Defender : 24 % des
+  opcodes sont LIT2, 17 % LIT, le reste surtout des opérations 16 bits.
+
+Mesures sous Hatari (sommes de contrôle identiques entre C et ASM à chaque fois) :
+
+| Charge | C | ASM | Gain |
+|---|---|---|---|
+| Defender, 60 images, partie scriptée (Start, tir, déplacements) | 336 ms/image | 138 ms/image (7,2 images/s) | 2,4 |
+| Defender, écran-titre | 232 ms/image | 94 ms/image | 2,5 |
+| Casse-briques | 337 ms/image | 134 ms/image (7,5 images/s) | 2,5 |
+| Tuiles de `@vid` (87 tuiles, mélange aligné, décalé, retourné) | 2,8 ms/tuile | 1,6 ms/tuile | 1,8 |
+| stack / mem / call / alu16 / crible (ticks, C contre ASM) | 456 / 409 / 493 / 841 / 3610 | 200 / 162 / 210 / 321 / 1477 | 2,3 à 2,6 |
+
+Constat : la tuile générale est environ 1,8 fois plus rapide que le C (1,6 ms), pas 10 fois : chaque ligne fait
+une vingtaine d'instructions de calcul des bits, puis deux octets chacun en lecture-modification-écriture sur
+4 plans (cible et recomposition de l'écran), en adressage indexé. Sans l'interpréteur, Defender passe encore
+environ 65 % de son temps dans l'interpréteur et les périphériques : le prochain gain vient de là (LIT2 et LIT
+font 40 % des opcodes de Defender ; le dispatch coûte environ 48 cycles par opcode et ne se réduit presque pas),
+ou d'une approche différente (précompilation des ROM en 68000).
+
 ### Limites de la version assembleur
 
 - `pc` et les adresses de `LDR`/`STR` ne bouclent pas à 64 Ko (le C le fait) : un programme qui

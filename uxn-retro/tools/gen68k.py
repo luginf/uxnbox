@@ -127,6 +127,59 @@ def f_bin(ins):
     def f(h, S):
         e(f"\tmove.b {S},%d0"); e(f"\tsubq.b #1,{h.si}"); e(f"\t{ins} %d0,{S}")
     return f
+# versions 16 bits : valables quand l'octet de poids fort du sommet est a un indice pair (acces mot,
+# le tableau est pair), sinon on retombe sur le code general. d6 = cet indice ; il avance par pas de 2.
+def W(h, r="%d6"):
+    return f"({h.sb},{r}.w)"
+def g_inc2(h):
+    e(f"\taddq.w #1,{W(h)}")
+def g_nip2(h):
+    e(f"\tmove.w {W(h)},%d0"); e(f"\tsubq.b #2,{h.si}"); e("\tsubq.b #2,%d6"); e(f"\tmove.w %d0,{W(h)}")
+def g_dup2(h):
+    e(f"\tmove.w {W(h)},%d0"); e(f"\taddq.b #2,{h.si}"); e("\taddq.b #2,%d6"); e(f"\tmove.w %d0,{W(h)}")
+def g_swp2(h):
+    e(f"\tmove.w {W(h)},%d0"); e("\tsubq.b #2,%d6"); e(f"\tmove.w {W(h)},%d1")
+    e(f"\tmove.w %d0,{W(h)}"); e("\taddq.b #2,%d6"); e(f"\tmove.w %d1,{W(h)}")
+def g_ovr2(h):
+    e("\tsubq.b #2,%d6"); e(f"\tmove.w {W(h)},%d0"); e("\taddq.b #4,%d6"); e(f"\taddq.b #2,{h.si}"); e(f"\tmove.w %d0,{W(h)}")
+def g_rot2(h):
+    e(f"\tmove.w {W(h)},%d0"); e("\tsubq.b #2,%d6"); e(f"\tmove.w {W(h)},%d1"); e("\tsubq.b #2,%d6"); e(f"\tmove.w {W(h)},%d2")
+    e(f"\tmove.w %d1,{W(h)}"); e("\taddq.b #2,%d6"); e(f"\tmove.w %d0,{W(h)}"); e("\taddq.b #2,%d6"); e(f"\tmove.w %d2,{W(h)}")
+def g_bin2(ins):
+    def f(h):
+        e(f"\tmove.w {W(h)},%d0"); e("\tsubq.b #2,%d6"); e(f"\t{ins} %d0,{W(h)}"); e(f"\tsubq.b #2,{h.si}")
+    return f
+def g_cmp2(cc):
+    def f(h):
+        e(f"\tmove.w {W(h)},%d0"); e("\tsubq.b #2,%d6"); e(f"\tmove.w {W(h)},%d1")
+        e("\tcmp.w %d0,%d1"); e(f"\t{cc} %d2"); e("\tneg.b %d2"); e(f"\tsubq.b #3,{h.si}"); e(f"\tmove.b %d2,({h.sb},{h.si}.w)")
+    return f
+def g_lda2(h):
+    l = newlabel(); l2 = newlabel()
+    e("\tmoveq #0,%d0"); e(f"\tmove.w {W(h)},%d0")
+    e("\tbtst #0,%d0"); e(f"\tbne {l}")
+    e("\tmove.w (%a0,%d0.l),%d1"); e(f"\tbra {l2}")
+    e(f"{l}:"); e("\tmove.b (%a0,%d0.l),%d1"); e("\tlsl.w #8,%d1"); e("\taddq.w #1,%d0"); e("\tmove.b (%a0,%d0.l),%d1")
+    e(f"{l2}:"); e(f"\tmove.w %d1,{W(h)}")
+def g_sta2(h):
+    l = newlabel(); l2 = newlabel()
+    e("\tmoveq #0,%d0"); e(f"\tmove.w {W(h)},%d0"); e("\tsubq.b #2,%d6"); e(f"\tmove.w {W(h)},%d1"); e(f"\tsubq.b #4,{h.si}")
+    e("\tbtst #0,%d0"); e(f"\tbne {l}")
+    e("\tmove.w %d1,(%a0,%d0.l)"); e(f"\tbra {l2}")
+    e(f"{l}:"); e("\tmove.w %d1,%d2"); e("\tlsr.w #8,%d2"); e("\tmove.b %d2,(%a0,%d0.l)"); e("\taddq.w #1,%d0"); e("\tmove.b %d1,(%a0,%d0.l)")
+    e(f"{l2}:")
+def g_jmp2(h):
+    e("\tmoveq #0,%d0"); e(f"\tmove.w {W(h)},%d0"); e(f"\tsubq.b #2,{h.si}"); e("\tlea (%a0,%d0.l),%a5")
+def g_jcn2(h):
+    l = newlabel()
+    e("\tmoveq #0,%d0"); e(f"\tmove.w {W(h)},%d0"); e("\tsubq.b #1,%d6"); e(f"\tsubq.b #3,{h.si}")
+    e(f"\ttst.b {W(h)}"); e(f"\tbeq {l}"); e("\tlea (%a0,%d0.l),%a5"); e(f"{l}:")
+def g_sth2(h):
+    e(f"\tmove.w {W(h)},%d0"); e(f"\tsubq.b #2,{h.si}"); h.push("%d0", 2, h.tb, h.ti)
+FAST16 = {"INC": g_inc2, "NIP": g_nip2, "DUP": g_dup2, "SWP": g_swp2, "OVR": g_ovr2, "ROT": g_rot2,
+          "ADD": g_bin2("add.w"), "SUB": g_bin2("sub.w"), "AND": g_bin2("and.w"), "ORA": g_bin2("or.w"), "EOR": g_bin2("eor.w"),
+          "EQU": g_cmp2("seq"), "NEQ": g_cmp2("sne"), "GTH": g_cmp2("shi"), "LTH": g_cmp2("scs"),
+          "LDA": g_lda2, "STA": g_sta2, "JMP": g_jmp2, "JCN": g_jcn2, "STH": g_sth2}
 FAST8 = {"INC": f_inc, "NIP": f_nip, "DUP": f_dup, "SWP": f_swp, "OVR": f_ovr,
          "ADD": f_bin("add.b"), "SUB": f_bin("sub.b"), "AND": f_bin("and.b"), "ORA": f_bin("or.b"), "EOR": f_bin("eor.b")}
 
@@ -138,6 +191,12 @@ def gen_op(base, mnem, h):
         FAST8[mnem](h, S)
         next_()
         return
+    if d and not h.keep and mnem in FAST16:
+        slow = newlabel()
+        e(f"\tmove.w {h.si},%d6"); e("\tsubq.b #1,%d6"); e("\tbtst #0,%d6"); e(f"\tbne {slow}")
+        FAST16[mnem](h)
+        next_()
+        e(f"{slow}:")
     if mnem == "INC":
         h.pop("%d0"); e("\taddq.w #1,%d0"); h.push("%d0")
     elif mnem == "POP":
