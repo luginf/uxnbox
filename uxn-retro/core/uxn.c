@@ -49,6 +49,7 @@ uxn_reset(int soft)
 	if(!on_deo) on_deo = raw_deo;
 }
 
+#ifndef UXN_ASM /* sinon uxn_eval vient de uxn68k.S (68000) */
 #define Lb(o)       stk[r][(u8)(sp[r] - (o))]
 #define Lx(m,o,o2)  ((m) ? Lb(o2) << 8 | Lb((o2) - 1) : Lb(o))
 #define Pb(s,v)     stk[s][sp[s]++] = (v);
@@ -115,3 +116,4 @@ uxn_eval(u16 start)
 		}
 	return 0;
 }
+#endif

@@ -1,0 +1,15 @@
+( micro-bench : appels JSI et JSR2, retours )
+|0100
+	#0000
+	&l
+		#01 #02 sum8 POP
+		#03 #04 sum8 POP
+		#05 #06 ;sum8 JSR2 POP
+		#07 #08 ;sum8 JSR2 POP
+		#0001 #0002 sum16 POP2
+		INC2 DUP2 #0400 NEQ2 ?&l
+	POP2
+BRK
+
+@sum8 ( a b -- c ) ADD JMP2r
+@sum16 ( a b -- c ) ADD2 JMP2r

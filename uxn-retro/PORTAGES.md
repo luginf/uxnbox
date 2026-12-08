@@ -27,6 +27,90 @@ Dans `/media/eric/sauvegardes/claude-tools/` :
 - `amiberry-src/build/amiberry` : émulateur Amiga (Amiberry 7.1.1), pour tester.
 - `amiga-roms/` : kick31.rom, kick35.rom.
 
+## Atari ST : C contre assembleur 68000
+
+Étude du 2026-12-08. Mesures sous Hatari 2.6 (ST 8 MHz, TOS 1.04, mode cycle exact), horloge
+`_hz_200` de l'émulation. **Pas de matériel réel** : à confirmer sur un vrai ST. Hatari tournait en
+`--fast-forward` ; la même mesure sans (STACK et SIEVE) donne les mêmes ticks à un près.
+
+### Ce qui a été fait
+
+- `atari/bench.c` : banc d'essai sans GEM (`make bench`). Évalue une ROM N fois, ou N images d'une ROM
+  avec rendu en mémoire, affiche les ticks et une somme de contrôle de `ram`, des piles, de `dev` et
+  de l'écran. Une pseudo-ROM `@vid` mesure remplissage et tuiles. Mode d'emploi dans `tests/bench/README.md`.
+- `tests/bench/*.tal` : micro-bancs (pile, mémoire, appels, 16 bits), un crible d'Ératosthène, et
+  `opctest` de uxn11 (test des opcodes).
+- `core/uxn68k.S` : `uxn_eval` complet en assembleur 68000, **généré** par `tools/gen68k.py` (256 opcodes
+  = 32 opérations x 8 modes). Piles en registres (indices d'octet qui bouclent comme en C), pc en
+  pointeur, table de saut de 256 longs, accès mémoire à l'octet seulement (pas d'erreur d'adresse
+  sur adresse impaire). `-DUXN_ASM` exclut `uxn_eval` de `core/uxn.c`.
+- `core/vid68k.S` (`-DVID_ASM`) : remplissage du fond par paires de colonnes en écritures de 32 bits,
+  et tuile 8x8 1 bit (fond, colonne alignée, couleur 0 opaque, ST) en 8 lignes déroulées. Les autres
+  cas restent en C.
+- **Blitter :** non utilisé. Le blitter n'existe pas sur l'ST de base (STE, Mega ST, TT, Falcon seulement) et la composition à trois couches
+  (fond, premier plan, écran) ne s'exprime pas en une seule opération de blitter ; le gain reste à la main sur le 68000.
+- `make asm` construit `UXN-ASM.PRG`. Le C reste la version par défaut (`UXN.PRG`).
+
+### Résultats
+
+Opérations uxn par seconde (entre parenthèses : cycles 68000 par opcode, sur 8 MHz).
+
+| Banc | C `-O2` | C `-O3` | C, `sp` en locales | ASM |
+|---|---|---|---|---|
+| stack (pile 8 bits) | 36,8 k (217) | idem | 42,2 k (190) | **67,4 k (119)** |
+| mem (LDA, STA, LDZ) | 26,0 k (307) | idem | 29,1 k (275) | **46,7 k (171)** |
+| call (JSI, JSR2) | 30,7 k (260) | idem | 35,0 k (229) | **62,1 k (129)** |
+| alu16 (opérations 16 bits) | 22,9 k (349) | idem | 24,8 k (322) | **46,8 k (171)** |
+| sieve (crible, 436 k opcodes) | 24,2 k (331) | idem | 26,4 k (303) | **40,8 k (196)** |
+
+L'assembleur est 1,7 à 2,0 fois plus rapide que le C actuel, et 1,55 à 1,9 fois plus rapide que le C
+amélioré (compilation `-O3` : aucun gain, mêmes ticks ; `sp[]` gardé en variables locales dans
+`uxn_eval` : 8 à 13 %, variante d'essai jetable qui n'est pas dans le dépôt mais gagnerait aussi
+l'Amiga et le DOS).
+`opctest` passe, et toutes les sommes de contrôle sont identiques entre les versions C et ASM.
+
+**Casse-briques (`breakout.rom`), 30 images, 3150 opcodes par image :**
+
+| Version | ms par image | images/s |
+|---|---|---|
+| C actuel | 337 | 3,0 |
+| C sans rendu (interpréteur et périphériques seuls) | 125 | |
+| ASM interpréteur seul | 289 | 3,5 |
+| + remplissage du fond en ASM | 245 (mesuré avant la correction des sauts) | 4,1 |
+| + tuile en ASM | 171 | 5,9 |
+| + rectangles alignés en un appel, table de fusion, opcodes d'octet les plus fréquents à la main | **142** | **7,0** |
+
+### Conclusions
+
+1. **L'interpréteur n'est pas le principal coût du casse-briques : le rendu l'est** (63 % du temps de
+   l'image en C, soit 212 ms : un remplissage plein écran 160x120 coûte 71 ms, une tuile alignée
+   environ 1,6 ms). Porter `uxn_eval` seul fait passer l'image de 337 à 289 ms (1,17 fois).
+   Pour un jeu, il faut porter les deux.
+2. Un port de `vid_fill` et `vid_tile` coûte moins cher que l'interpréteur et rapporte plus. Il ne
+   gagne pas seulement par l'assembleur : écritures 16 et 32 bits et suppression des tables
+   (`col_off`) y comptent aussi, et pourraient en partie se faire en C.
+3. Il reste de la marge, **non mesurée** : l'interpréteur généré est naïf (chaque opcode passe par des
+   registres temporaires). En écrivant à la main les 15 opcodes les plus fréquents (LIT, DUP, ADD,
+   JSI, JCI, STA, LDA, DEO...) avec des instructions mémoire-registre et des accès mot quand l'adresse
+   est paire, 80 à 100 cycles par opcode semblent atteignables (aujourd'hui 118 à 192). Le préambule
+   de `vid_tile` (table de fusion) est encore en C et pèse environ 0,8 ms par tuile.
+4. Le même `uxn68k.S` sert l'Amiga (68000 aussi) : il compile avec `m68k-amigaos-gcc`
+   (`-DUXN_ASM -DVID_ASM`, `vid68k.S` se désactive de lui-même car `p1 != 2`), **mais n'a pas été
+   exécuté** sous Amiberry. Le DOS (x86) garde le C.
+
+### Limites de la version assembleur
+
+- `pc` et les adresses de `LDR`/`STR` ne bouclent pas à 64 Ko (le C le fait) : un programme qui
+  s'exécute en 0xffff, ou lit en travers de la fin de la RAM avec `LDR2`/`STR2`, se comporterait autrement.
+  Les sauts de 16 bits (`JCI`, `JMI`, `JSI`) bouclent bien : une première version les traitait comme
+  signés sur 16 bits, ce qui cassait les sauts de plus de 32 Ko ; `tests/bench/far.tal` les couvre.
+- `make host-test` ne couvre pas le code 68000 (il tourne sur x86). La validation de l'ASM est
+  celle de `tests/bench` sous Hatari : `opctest`, sommes de contrôle identiques entre C et ASM sur
+  9 charges (dont le rendu en basse et moyenne résolution), et le vrai `UXN-ASM.PRG` lancé sous
+  Hatari affiche correctement le casse-briques (basse résolution seulement).
+- Les modifications `-DUXN_ASM` / `-DVID_ASM` sont sans effet sur les autres portages (C inchangé,
+  `make host-test` passe).
+
 ## Amiga
 
 Faisable, et plus simple que l'ST. Le 68000 est le même (7 MHz en PAL contre 8 MHz), donc si

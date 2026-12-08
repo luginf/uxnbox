@@ -2,7 +2,7 @@
 # Construit les images de disquette pour une release : dist/UXN-ST.st (Atari ST, 720 Ko, FAT12)
 # dist/UXN-AMIGA.adf (Amiga, 880 Ko, bootable) et dist/UXN-DOS.img (PC DOS, 1,44 Mo, non bootable :
 # a lancer depuis un DOS). Necessite mtools et python3.
-# Usage : tools/mkdisks.sh        (apres : make UXN.PRG UXN.AMI UXN.EXE)
+# Usage : tools/mkdisks.sh        (apres : make UXN.PRG UXN-ASM.PRG UXN.AMI UXN.EXE)
 # Les ROM viennent du depot (xo, xo5, defender, roms/breakout.rom), voir ROMS ci-dessous.
 # CWSDPMI (serveur DPMI sans lequel UXN.EXE ne demarre pas sous DOS pur) n'est pas dans le depot :
 # CWSDPMI_DIR (defaut : le dossier out/dos de lugforth) doit contenir CWSDPMI.EXE et cwsdpmi.doc.
@@ -13,8 +13,8 @@ REPO=$(dirname "$ROOT")
 OUT=${OUT:-$ROOT/dist}
 ROMS="$REPO/xo/xo.rom:XO.ROM $REPO/xo/xo5.rom:XO5.ROM $REPO/defender/defender.rom:DEFENDER.ROM $REPO/roms/breakout.rom:BREAKOUT.ROM"
 CWSDPMI_DIR=${CWSDPMI_DIR:-/home/alan/src/lugforth/out/dos}
-for f in "$ROOT/UXN.PRG" "$ROOT/UXN.AMI" "$ROOT/UXN.EXE"; do
-    [ -f "$f" ] || { echo "manque $f : lancez make UXN.PRG UXN.AMI UXN.EXE" >&2; exit 1; }
+for f in "$ROOT/UXN.PRG" "$ROOT/UXN-ASM.PRG" "$ROOT/UXN.AMI" "$ROOT/UXN.EXE"; do
+    [ -f "$f" ] || { echo "manque $f : lancez make UXN.PRG UXN-ASM.PRG UXN.AMI UXN.EXE" >&2; exit 1; }
 done
 for r in $ROMS; do
     [ -f "${r%%:*}" ] || { echo "manque ${r%%:*}" >&2; exit 1; }
@@ -23,24 +23,23 @@ mkdir -p /tmp/claude "$OUT"
 W=$(mktemp -d /tmp/claude/mkdisks.XXXXXX)
 trap 'rm -rf "$W"' EXIT
 
-# ---- Atari ST : A:\\AUTO\\UXN.PRG demarre le selecteur au boot, A:\\UXN.PRG pour le bureau ----
+# ---- Atari ST : pas d'autoboot, on choisit UXN.PRG (C) ou UXN-ASM.PRG (assembleur 68000) au bureau ----
 cat > "$W/README.TXT" <<'EOT'
 uxn-retro : Uxn/Varvara pour Atari ST (uxntari)
 https://github.com/luginf/uxnbox
 
-Demarrer sur cette disquette lance le selecteur de ROM (dossier AUTO).
-Fleches haut/bas et Return, ou clic. Undo ou [ Quit ] revient au bureau.
+Pas de demarrage automatique : double-cliquez sur UXN-ASM.PRG (interpreteur et rendu en
+assembleur 68000, environ deux fois plus rapide) ou sur UXN.PRG (version en C) depuis le bureau.
+Un selecteur de ROM s'ouvre : fleches haut/bas et Return, ou clic. Undo ou [ Quit ] revient au bureau.
 F10 ou Undo quitte la ROM en cours et revient a la liste.
-UXN.PRG est aussi a la racine : double-clic depuis le bureau.
 Ajoutez vos .ROM (noms 8.3) a la racine de la disquette.
 Manette : fleches, Control = A, Alt = B, Shift = Select, Home = Start.
 EOT
 ST="$OUT/UXN-ST.st"
 rm -f "$ST"
 mformat -C -i "$ST" -f 720 -v UXN ::
-mmd -i "$ST" ::AUTO
-mcopy -i "$ST" "$ROOT/UXN.PRG" ::AUTO/UXN.PRG
 mcopy -i "$ST" "$ROOT/UXN.PRG" ::UXN.PRG
+mcopy -i "$ST" "$ROOT/UXN-ASM.PRG" ::UXN-ASM.PRG
 for r in $ROMS; do mcopy -i "$ST" "${r%%:*}" "::${r##*:}"; done
 mcopy -i "$ST" "$W/README.TXT" ::README.TXT
 mcopy -i "$ST" "$ROOT/LICENSE" ::LICENSE.TXT

@@ -1,0 +1,10 @@
+( sauts de plus de 32 Ko : JSI en avant, JMI en avant, JCI en arriere ; page zero attendue : 11 22 aa bb )
+|0100
+	routine-hi
+	#aa #02 STZ
+	!end-hi
+@back
+	#bb #03 STZ
+BRK
+|9000 @routine-hi #11 #00 STZ JMP2r
+|9100 @end-hi #22 #01 STZ #01 ?back BRK

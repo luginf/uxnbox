@@ -37,10 +37,13 @@ vid_dirty_clear(void)
 	vid_ymin = 0x7fff;
 	vid_ymax = -1;
 }
-static u8 lay[2][VID_BYTES]; /* 0 = fond, 1 = premier plan */
+static u8 lay[2][VID_BYTES] __attribute__((aligned(2))); /* 0 = fond, 1 = premier plan */
 static int col_off[160]; /* offset d'un octet de 8 pixels dans une ligne : evite les decalages variables */
 static int planes, line_b, step_sh, p1; /* step_sh : log2 des octets par groupe de 16 pixels ; p1 : decalage du plan 1 */
 static u8 rev[256];
+#ifdef VID_ASM
+static u8 tile_ab[16][4]; /* par fusion, couche de fond, 1 bit : a0, b0, a1, b1 de vid_tile_rows */
+#endif
 static long row_off[VID_MAXROWS]; /* offset de chaque ligne */
 static const u8 mod5[16] = {0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0}; /* blend % 5 != 0 */
 
@@ -99,6 +102,17 @@ vid_init(u8 *s, const struct vid_layout *l)
 			if(i & (1 << j)) v |= 128 >> j;
 		rev[i] = v;
 	}
+#ifdef VID_ASM
+	for(i = 0; i < 16; i++) {
+		int p00 = blend_lut[i][0][0], p01 = blend_lut[i][0][1];
+		int a00 = (planes >= 2 ? p00 & 1 : p00) ? 0xff : 0, a01 = (planes >= 2 ? p01 & 1 : p01) ? 0xff : 0;
+		int a10 = planes >= 2 && (p00 & 2) ? 0xff : 0, a11 = planes >= 2 && (p01 & 2) ? 0xff : 0;
+		tile_ab[i][0] = a00 ^ a01;
+		tile_ab[i][1] = a00;
+		tile_ab[i][2] = a10 ^ a11;
+		tile_ab[i][3] = a10;
+	}
+#endif
 	vid_clear();
 	vid_dirty_clear();
 }
@@ -151,8 +165,13 @@ put_bits(int layer, int row, int col, int mask, int b0, int b1)
    Les octets entierement couverts passent par put_full : un fond d'ecran est le cas courant. */
 /* Octets entiers d'une ligne [cf0, cf1) : sans test de bord, les couches et l'ecran en pointeurs.
    Sur un 68000 chaque operation sur un int de 32 bits coute cher : ce chemin est la boucle chaude. */
+#ifdef VID_ASM
+void vid_tile_rows(u8 *G, u8 *F, u8 *S, const u8 *src, long dir, long stride, long a0, long b0, long a1, long b1);
+void vid_fill_pairs(u8 *G, u8 *F, u8 *S, long npairs, long stride, long full0w, long full1w, long nrows, long linestride);
+#endif
+
 static void
-fill_cols(int row, int cf0, int cf1, int layer, int full0, int full1)
+fill_cols_c(int row, int cf0, int cf1, int layer, int full0, int full1)
 {
 	long base = row_off[row];
 	u8 *F = lay[1] + base, *G = lay[0] + base, *S = scr + base;
@@ -188,6 +207,31 @@ fill_cols(int row, int cf0, int cf1, int layer, int full0, int full1)
 	}
 }
 
+#ifdef VID_ASM
+/* ST (plans entrelaces, p1 = 2), couche de fond : paires de colonnes alignees par l'assembleur */
+static void
+fill_cols(int row, int cf0, int cf1, int layer, int full0, int full1)
+{
+	if(planes >= 2 && p1 == 2 && !layer) {
+		long base = row_off[row];
+		if(cf0 & 1) { /* colonne impaire de tete */
+			fill_cols_c(row, cf0, cf0 + 1, layer, full0, full1);
+			cf0++;
+		}
+		if(cf1 - cf0 >= 2) {
+			int np = (cf1 - cf0) >> 1, o = col_off[cf0];
+			vid_fill_pairs(lay[0] + base + o, lay[1] + base + o, scr + base + o, np, 1 << step_sh,
+				(full0 * 0x101) & 0xffff, (full1 * 0x101) & 0xffff, 1, 0);
+			cf0 += np << 1;
+		}
+		if(cf0 < cf1) fill_cols_c(row, cf0, cf1, layer, full0, full1);
+	} else
+		fill_cols_c(row, cf0, cf1, layer, full0, full1);
+}
+#else
+#define fill_cols fill_cols_c
+#endif
+
 static void
 fill_edge(int row, int col, int xa, int xb, int layer, int full0, int full1)
 {
@@ -215,6 +259,15 @@ vid_fill(int xa, int xb, int ya, int yb, int layer, int idx)
 	c1 = (xb - 1) >> 3;
 	cf0 = (xa + 7) >> 3; /* colonnes entieres : [cf0, cf1) */
 	cf1 = xb >> 3;
+#ifdef VID_ASM
+	/* rectangle aligne sur 16 pixels (ST, fond) : toutes les lignes en un seul appel */
+	if(planes >= 2 && p1 == 2 && !layer && !(xa & 15) && !(xb & 15)) {
+		long o = row_off[ya] + col_off[xa >> 3];
+		vid_fill_pairs(lay[0] + o, lay[1] + o, scr + o, (xb - xa) >> 4, 1 << step_sh,
+			(full0 * 0x101) & 0xffff, (full1 * 0x101) & 0xffff, yb - ya, line_b);
+		return;
+	}
+#endif
 	for(row = ya; row < yb; row++) {
 		if(c0 < cf0) fill_edge(row, c0, xa, xb, layer, full0, full1);
 		if(cf1 > cf0) fill_cols(row, cf0, cf1, layer, full0, full1);
@@ -263,6 +316,16 @@ vid_tile(int x, int y, int addr, int ctrl)
 	fast = x >= 0 && y >= 0 && x + 8 <= vid_w && y + 8 <= vid_h; /* entierement visible : pas de bords a tester */
 	col0 = ((x + 8) >> 3) - 1;
 	s = (x + 8) & 7;
+#ifdef VID_ASM
+	/* cas courant (sprite 1 bit, fond, aligne, ST) : les 8 lignes par l'assembleur, avant tout calcul */
+	if(fast && !s && !layer && !twobpp && !flipx && opaque && planes >= 2 && p1 == 2 && addr >= 0 && addr <= 0xfff8) {
+		long o = row_off[y] + col_off[col0];
+		const u8 *ab = tile_ab[blend];
+		vid_tile_rows(lay[0] + o, lay[1] + o, scr + o, ram + (flipy ? addr + 7 : addr), flipy ? -1 : 1, line_b,
+			ab[0], ab[1], ab[2], ab[3]);
+		return;
+	}
+#endif
 	for(c = 0; c < 4; c++) {
 		v = blend_lut[blend][layer][c];
 		idx = layer ? v >> 2 : v;

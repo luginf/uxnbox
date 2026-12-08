@@ -1,0 +1,31 @@
+( bench realiste : crible d'Eratosthene sur 2048 octets, 4 fois ; ram[0x00] = nombre de premiers de la derniere passe )
+|0000 @count $2
+|0100
+	#0004
+	&pass
+		( effacer les drapeaux )
+		#0000
+		&clr
+			DUP2 ;flags ADD2 #00 ROT ROT STA
+			INC2 DUP2 #0800 NEQ2 ?&clr
+		POP2
+		#0000 .count STZ2
+		#0002
+		&outer
+			DUP2 ;flags ADD2 LDA ?&skip
+				.count LDZ2 INC2 .count STZ2
+				DUP2 DUP2 ADD2
+				&inner
+					DUP2 #0800 LTH2 ?&mark
+					POP2 !&skip
+					&mark
+					DUP2 ;flags ADD2 #01 ROT ROT STA
+					OVR2 ADD2 !&inner
+			&skip
+			INC2 DUP2 #0800 NEQ2 ?&outer
+		POP2
+		#01 SUB DUP ?&pass
+	POP
+BRK
+
+@flags
