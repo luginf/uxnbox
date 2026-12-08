@@ -618,7 +618,7 @@ run_rom(const char *rom, int argc, char **argv)
 /* ---- Selecteur de ROM (mode texte) et demarrage ---- */
 
 #define MAX_ROMS 128
-#define LIST_ROWS 20
+#define LIST_ROWS 19
 static char roms[MAX_ROMS][16];
 static char rom_isdir[MAX_ROMS];
 static int list_sel, list_top;
@@ -691,7 +691,7 @@ choose_rom(int n)
 			clrscr();
 			cprintf("UXN - choose a ROM\r\n");
 			for(i = top; i < top + nv; i++) draw_entry(i, sel, top);
-			gotoxy(1, 3 + LIST_ROWS + 1);
+			gotoxy(1, 23); /* 3 lignes : 23 a 25, sans retour final (l ecran ne defile pas) */
 			cprintf("Up/Down: choose  Return: run or open [folder]\r\nBackspace: parent folder  Esc: quit\r\nZ: zoom x%d%s  (F2 in a ROM)", zoom, lowres ? " (low-res: fixed)" : "");
 			redraw = 0;
 		}
