@@ -3,6 +3,7 @@
 #include <mint/osbind.h>
 #include <mint/ostruct.h>
 #include <string.h>
+#include <gem.h>
 #include "uxn.h"
 #include "dev.h"
 #include "vid.h"
@@ -235,7 +236,9 @@ static const short arrow_form[37] = {
 static void
 set_arrow(void)
 {
-	register const short *a0 __asm__("a0") = arrow_form;
+	register const short *a0 __asm__("a0");
+	__asm__ volatile(".word 0xa000" : : : "d0", "d1", "d2", "a0", "a1", "a2", "memory");
+	a0 = arrow_form;
 	__asm__ volatile(".word 0xa00b" : "+a"(a0) : : "d0", "d1", "d2", "a1", "a2", "memory", "cc");
 }
 
@@ -371,6 +374,19 @@ scan_roms(void)
 			} while(Fsnext() == 0);
 	}
 	Fsetdta(old);
+	{ /* tri : dossiers d'abord (".." en tete), puis ROM, par ordre alphabetique */
+		int i, j, first = at_root() ? 0 : 1;
+		for(i = first + 1; i < rom_count; i++) {
+			char n[14], d = rom_isdir[i];
+			strcpy(n, rom_names[i]);
+			for(j = i; j > first && (rom_isdir[j - 1] < d || (rom_isdir[j - 1] == d && strcmp(rom_names[j - 1], n) > 0)); j--) {
+				strcpy(rom_names[j], rom_names[j - 1]);
+				rom_isdir[j] = rom_isdir[j - 1];
+			}
+			strcpy(rom_names[j], n);
+			rom_isdir[j] = d;
+		}
+	}
 	return rom_count;
 }
 
@@ -617,10 +633,10 @@ run_rom(const char *rom, int argc, char **argv)
 
 	while(!dev_halted() && !quit) {
 		Vsync();
+		sync_back(); /* avant tout dessin : les evenements souris et clavier dessinent deja dans l'ecran cache */
 		poll_modifiers();
 		poll_keys();
 		poll_mouse();
-		sync_back();
 		screen_frame();
 		audio_tick();
 		present();
@@ -661,6 +677,11 @@ int
 main(int argc, char **argv)
 {
 	int rez;
+	/* Le bureau laisse l'abeille pendant le chargement : l'AES remet la fleche */
+	if(appl_init() >= 0) {
+		graf_mouse(ARROW, NULL);
+		appl_exit();
+	}
 	save_screen();
 	rez = Getrez();
 	if(rez == 1) {

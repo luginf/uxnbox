@@ -15,7 +15,7 @@ AMIGA_CC = $(AMIGA_BIN)/m68k-amigaos-gcc
 AMIGA_FLAGS = -O2 -m68000 -noixemul -Wall -Wextra -Wno-unused-value -std=gnu99 -Icore -DVID_BYTES=40960 -DVID_MAXROWS=256 -DUXN_OWN_DATETIME
 
 UXN.PRG: atari/st.c $(CORE) $(HDR)
-	$(CC) $(CFLAGS) -s -o $@ atari/st.c $(CORE)
+	$(CC) $(CFLAGS) -s -o $@ atari/st.c $(CORE) -lgem
 
 # Variante assembleur 68000 : core/uxn68k.S (genere par tools/gen68k.py) et core/vid68k.S
 ASM_FLAGS = -DUXN_ASM -DVID_ASM
@@ -27,7 +27,7 @@ core/uxn68k.S: tools/gen68k.py
 asm: UXN-ASM.PRG
 
 UXN-ASM.PRG: atari/st.c $(CORE) $(HDR) $(ASM_SRC)
-	$(CC) $(CFLAGS) $(ASM_FLAGS) -s -o $@ atari/st.c $(CORE) $(ASM_SRC)
+	$(CC) $(CFLAGS) $(ASM_FLAGS) -s -o $@ atari/st.c $(CORE) $(ASM_SRC) -lgem
 
 bench: BENCH.PRG BENCH-ASM.PRG
 
