@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <dir.h>
 #include <limits.h>
 #include <sys/stat.h>
 #include <strings.h>
@@ -588,28 +589,25 @@ at_root(void)
 static int
 scan_roms(void)
 {
-	DIR *d = opendir(".");
-	struct dirent *e;
-	int n = 0, i, j, first;
+	struct ffblk ff;
+	int n = 0, i, j, first, done;
 	if(!at_root()) {
 		strcpy(roms[0], "..");
 		rom_isdir[n++] = 1;
 	}
 	first = n;
-	if(!d) return n;
-	while((e = readdir(d)) && n < MAX_ROMS) {
-		size_t l = strlen(e->d_name);
-		struct stat st;
-		if(e->d_name[0] == '.' || l >= sizeof roms[0]) continue;
-		if(stat(e->d_name, &st) == 0 && S_ISDIR(st.st_mode)) {
-			strcpy(roms[n], e->d_name);
+	/* un seul passage : findfirst donne l'attribut sans stat() par fichier (tres lent sur disquette) */
+	for(done = findfirst("*.*", &ff, FA_DIREC); !done && n < MAX_ROMS; done = findnext(&ff)) {
+		size_t l = strlen(ff.ff_name);
+		if(ff.ff_name[0] == '.' || l >= sizeof roms[0]) continue;
+		if(ff.ff_attrib & FA_DIREC) {
+			strcpy(roms[n], ff.ff_name);
 			rom_isdir[n++] = 1;
-		} else if(l > 4 && !strcasecmp(e->d_name + l - 4, ".rom")) {
-			strcpy(roms[n], e->d_name);
+		} else if(l > 4 && !strcasecmp(ff.ff_name + l - 4, ".rom")) {
+			strcpy(roms[n], ff.ff_name);
 			rom_isdir[n++] = 0;
 		}
 	}
-	closedir(d);
 	for(i = first + 1; i < n; i++) { /* tri par insertion */
 		char nm[16], dir = rom_isdir[i];
 		strcpy(nm, roms[i]);
@@ -728,9 +726,13 @@ main(int argc, char **argv)
 		if(i == -1) break;
 		if(i == -2) i = 0; /* Backspace : le premier element est ".." hors racine */
 		if(rom_isdir[i]) {
+			clrscr();
+			cprintf("Reading folder...");
 			chdir(roms[i]);
-			list_sel = list_top = 0;
 			n = scan_roms();
+			while(kbhit()) getch(); /* touches tapees pendant la lecture : ignorees */
+			list_sel = (!at_root() && n > 1) ? 1 : 0; /* pas sur ".." : un Return de trop ne remonte pas */
+			list_top = 0;
 			continue;
 		}
 		clrscr();

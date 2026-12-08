@@ -704,7 +704,7 @@ fail(const char *rom)
 int
 main(int argc, char **argv)
 {
-	int rez;
+	int rez, scanned = 0;
 	/* Le bureau laisse l'abeille pendant le chargement : l'AES remet la fleche */
 	if(appl_init() >= 0) {
 		graf_mouse(ARROW, NULL);
@@ -725,18 +725,24 @@ main(int argc, char **argv)
 	}
 	for(;;) {
 		int k;
-		if(!scan_roms()) {
+		if(!scanned && !scan_roms()) {
 			Cconws("\033ENo ROM (*.rom) in the current directory.\r\n");
 			Crawcin();
 			restore_screen();
 			return 1;
 		}
+		scanned = 0;
 		k = select_rom();
 		if(k == -4) k = 0; /* Backspace : le premier element est ".." hors racine */
 		if(k < 0) break;
 		if(rom_isdir[k]) { /* ouvre le dossier */
+			Cconws("\033E Reading folder...");
 			Dsetpath(rom_names[k]);
-			list_sel = list_top = 0;
+			scan_roms();
+			scanned = 1; /* deja lu : pas de deuxieme lecture au tour suivant */
+			while(Cconis()) Crawcin(); /* touches tapees pendant la lecture : ignorees */
+			list_sel = (!at_root() && rom_count > 1) ? 1 : 0; /* pas sur ".." : un Return de trop ne remonte pas */
+			list_top = 0;
 			continue;
 		}
 		if(!run_rom(rom_names[k], 2, (char *[]){"UXN", rom_names[k]})) fail(rom_names[k]);

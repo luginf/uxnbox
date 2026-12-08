@@ -631,23 +631,32 @@ menu_scan(void)
 {
 	BPTR lock = Lock((STRPTR) "", ACCESS_READ);
 	struct FileInfoBlock *fib;
-	int n = 0, pass;
+	int n = 0, i, j;
 	if(!lock) return 0;
 	fib = AllocDosObject(DOS_FIB, NULL);
-	for(pass = 0; fib && pass < 2; pass++) { /* tiroirs d'abord, puis ROM */
-		if(!Examine(lock, fib)) break;
+	if(fib && Examine(lock, fib)) { /* un seul passage : chaque Examine relit le dossier, lent sur disquette */
 		while(n < MENU_MAX && ExNext(lock, fib)) {
 			int l = strlen((const char *)fib->fib_FileName);
 			const char *e = (const char *)fib->fib_FileName + l - 4;
 			if(l >= 32) continue;
-			if(pass == 0 && fib->fib_DirEntryType > 0 && strcmp((const char *)fib->fib_FileName, "S") && strcmp((const char *)fib->fib_FileName, "s")) {
+			if(fib->fib_DirEntryType > 0 && strcmp((const char *)fib->fib_FileName, "S") && strcmp((const char *)fib->fib_FileName, "s")) {
 				strcpy(menu_names[n], (const char *)fib->fib_FileName);
 				menu_isdir[n++] = 1;
-			} else if(pass == 1 && fib->fib_DirEntryType < 0 && l > 4 && (e[0] == '.') && (e[1] | 32) == 'r' && (e[2] | 32) == 'o' && (e[3] | 32) == 'm') {
+			} else if(fib->fib_DirEntryType < 0 && l > 4 && (e[0] == '.') && (e[1] | 32) == 'r' && (e[2] | 32) == 'o' && (e[3] | 32) == 'm') {
 				strcpy(menu_names[n], (const char *)fib->fib_FileName);
 				menu_isdir[n++] = 0;
 			}
 		}
+	}
+	for(i = 1; i < n; i++) { /* tiroirs d'abord (insertion stable) */
+		char nm[32], d = menu_isdir[i];
+		strcpy(nm, menu_names[i]);
+		for(j = i; j > 0 && menu_isdir[j - 1] < d; j--) {
+			strcpy(menu_names[j], menu_names[j - 1]);
+			menu_isdir[j] = menu_isdir[j - 1];
+		}
+		strcpy(menu_names[j], nm);
+		menu_isdir[j] = d;
 	}
 	if(fib) FreeDosObject(DOS_FIB, fib);
 	UnLock(lock);
@@ -664,6 +673,7 @@ text_menu(void)
 	cur = start;
 	for(;;) {
 		int depth_up = 0;
+		puts("\nReading...");
 		n = menu_scan();
 		puts("\nUXN - choose a ROM   (name/ = drawer)");
 		for(i = 0; i < n; i += 2) {
