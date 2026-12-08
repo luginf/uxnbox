@@ -283,8 +283,7 @@ change_zoom(void)
 	int y, plb = scr_w >> 3;
 	if(lowres) return; /* 320x200 : pas de place pour agrandir */
 	zoom = zoom % 3 + 1;
-	build_ztab();
-	apply_zoom_size();
+	build_ztab(); /* la taille de l'ecran Varvara ne change pas : seule l'echelle d'affichage, sans perdre l'image */
 	memset(shadow, 0, sizeof shadow);
 	outportw(0x3c4, 0x0f02);
 	for(y = 0; y < scr_h; y++) dosmemput(zero, plb, 0xa0000 + y * plb);
