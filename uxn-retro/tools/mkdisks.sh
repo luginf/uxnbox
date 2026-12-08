@@ -12,6 +12,12 @@ ROOT=$(dirname "$HERE")
 REPO=$(dirname "$ROOT")
 OUT=${OUT:-$ROOT/dist}
 ROMS="$REPO/xo/xo.rom:XO.ROM $REPO/xo/xo5.rom:XO5.ROM $REPO/defender/defender.rom:DEFENDER.ROM $REPO/roms/breakout.rom:BREAKOUT.ROM"
+# disquette ST : toutes les ROM de roms/ (exemples tiers sous licence MIT), dans le dossier ROMS
+ST_ROMS="$ROMS"
+for f in "$REPO"/roms/*.rom; do
+    n=$(basename "$f" .rom | tr a-z A-Z)
+    [ "$n" = BREAKOUT ] || ST_ROMS="$ST_ROMS $f:$n.ROM"
+done
 CWSDPMI_DIR=${CWSDPMI_DIR:-/home/alan/src/lugforth/out/dos}
 for f in "$ROOT/UXN.PRG" "$ROOT/UXN-ASM.PRG" "$ROOT/UXN.AMI" "$ROOT/UXN.EXE"; do
     [ -f "$f" ] || { echo "manque $f : lancez make UXN.PRG UXN-ASM.PRG UXN.AMI UXN.EXE" >&2; exit 1; }
@@ -30,9 +36,11 @@ https://github.com/luginf/uxnbox
 
 Pas de demarrage automatique : double-cliquez sur UXN-ASM.PRG (interpreteur et rendu en
 assembleur 68000, environ deux fois plus rapide) ou sur UXN.PRG (version en C) depuis le bureau.
-Un selecteur de ROM s'ouvre : fleches haut/bas et Return, ou clic. Undo ou [ Quit ] revient au bureau.
+Un selecteur s'ouvre : fleches haut/bas et Return, ou clic ; [ROMS] est un dossier (Return pour l'ouvrir,
+Backspace ou [..] pour remonter). Undo ou [ Quit ] revient au bureau.
+Les ROM de ROMS\ sont des programmes tiers sous licence MIT (voir NOTICE.TXT).
 F10 ou Undo quitte la ROM en cours et revient a la liste.
-Ajoutez vos .ROM (noms 8.3) a la racine de la disquette.
+Ajoutez vos .ROM (noms 8.3) a la racine ou dans ROMS.
 Manette : fleches, Control = A, Alt = B, Shift = Select, Home = Start.
 EOT
 ST="$OUT/UXN-ST.st"
@@ -40,7 +48,8 @@ rm -f "$ST"
 mformat -C -i "$ST" -f 720 -v UXN ::
 mcopy -i "$ST" "$ROOT/UXN.PRG" ::UXN.PRG
 mcopy -i "$ST" "$ROOT/UXN-ASM.PRG" ::UXN-ASM.PRG
-for r in $ROMS; do mcopy -i "$ST" "${r%%:*}" "::${r##*:}"; done
+mmd -i "$ST" ::ROMS
+for r in $ST_ROMS; do mcopy -i "$ST" "${r%%:*}" "::ROMS/${r##*:}"; done
 mcopy -i "$ST" "$W/README.TXT" ::README.TXT
 mcopy -i "$ST" "$ROOT/LICENSE" ::LICENSE.TXT
 mcopy -i "$ST" "$ROOT/NOTICE" ::NOTICE.TXT

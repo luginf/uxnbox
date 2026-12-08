@@ -21,3 +21,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Les ROM du dossier roms/ (disquettes d'exemple) sont des programmes tiers sous licence MIT, avec le texte
+de licence ci-dessus :
+
+- donsol : Copyright (c) 2017 Hundredrabbits
+- noodle, left, cccc, nebu, et les ROM de uxn-utils (bitwise, clock, button, hover, monospc, timer, polycat,
+  logger, meta, neralie, perifs, piano, blend, shaviank, sliderul, soroban, teatime) :
+  Copyright (c) Devine Lu Linvega
+- harp : Copyright (c) 2022 Lynn
+
+Sources et liens : roms/README.md.

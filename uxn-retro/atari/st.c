@@ -319,28 +319,57 @@ audio_tick(void)
 
 /* ---- Selecteur de ROM ---- */
 
-#define MAX_ROMS 64
+#define MAX_ROMS 96
 #define LIST_ROWS 14
 
 static void text_palette(void);
 static void set_rez(int rez);
-static char rom_names[MAX_ROMS][14];
+static char rom_names[MAX_ROMS][14]; /* noms de fichiers .ROM et de dossiers */
+static char rom_isdir[MAX_ROMS];
 static int rom_count;
+static int list_sel, list_top;
 
-/* Liste les fichiers correspondant a pat (ex. "*.rom") ; renvoie le nombre trouve */
 static int
-scan_roms(const char *pat)
+at_root(void)
+{
+	char path[128];
+	Dgetpath(path, 0);
+	return path[0] == 0 || (path[0] == '\\' && path[1] == 0);
+}
+
+static int
+is_rom_name(const char *n)
+{
+	int l = (int)strlen(n);
+	return l > 4 && n[l - 4] == '.' && (n[l - 3] | 32) == 'r' && (n[l - 2] | 32) == 'o' && (n[l - 1] | 32) == 'm';
+}
+
+/* Liste le dossier courant : les sous-dossiers d'abord (".." sauf a la racine), puis les *.ROM ;
+   renvoie le nombre d'entrees */
+static int
+scan_roms(void)
 {
 	_DTA dta, *old = Fgetdta();
+	int pass;
 	rom_count = 0;
 	Fsetdta(&dta);
-	if(Fsfirst(pat, 0) == 0)
-		do {
-			if(rom_count < MAX_ROMS) {
-				strncpy(rom_names[rom_count], dta.dta_name, 13);
-				rom_names[rom_count++][13] = 0;
-			}
-		} while(Fsnext() == 0);
+	if(!at_root()) {
+		strcpy(rom_names[0], "..");
+		rom_isdir[rom_count++] = 1;
+	}
+	for(pass = 0; pass < 2; pass++) {
+		if(Fsfirst("*.*", 0x10) == 0)
+			do {
+				int isdir = (dta.dta_attribute & 0x10) != 0;
+				if(isdir != (pass == 0) || dta.dta_name[0] == '.') continue;
+				if(!isdir && !is_rom_name(dta.dta_name)) continue;
+				if(rom_count < MAX_ROMS) {
+					strncpy(rom_names[rom_count], dta.dta_name, 13);
+					rom_names[rom_count][13] = 0;
+					rom_isdir[rom_count++] = isdir;
+				}
+			} while(Fsnext() == 0);
+	}
 	Fsetdta(old);
 	return rom_count;
 }
@@ -385,10 +414,12 @@ draw_list(int sel, int top)
 	Cconws("\033E\033f UXN - choose a ROM\r\n\r\n");
 	for(i = top; i < top + nv; i++) {
 		Cconws(i == sel ? "\033p  " : "  ");
+		if(rom_isdir[i]) Cconws("[");
 		Cconws(rom_names[i]);
+		if(rom_isdir[i]) Cconws("]");
 		Cconws(i == sel ? "  \033q\r\n" : "\r\n");
 	}
-	Cconws("\r\n Up/Down: choose  Return: run\r\n Click a ROM: run\r\n\r\n ");
+	Cconws("\r\n Up/Down, Return or click: run\r\n [folder]: open  Backspace: back\r\n\r\n ");
 	if(planes != 1) {
 		Cconws(planes == 4 ? "\033p" : "");
 		Cconws("[ Low ]");
@@ -431,8 +462,9 @@ click_at(int x, int y, int top)
 static int
 select_rom(void)
 {
-	static int sel, top;
 	int redraw = 1, prev = 1;
+#define sel list_sel
+#define top list_top
 	if(sel >= rom_count) sel = top = 0;
 	linea_init();
 	for(;;) {
@@ -460,6 +492,7 @@ select_rom(void)
 		}
 		if(scan == KEY_UNDO) return -1;
 		if(ascii == 13) return sel;
+		if(ascii == 8 && !at_root()) return -4; /* Backspace : dossier parent */
 		if(planes != 1 && ((scan == 0x3d && planes == 2) || (scan == 0x3e && planes == 4))) set_rez(scan == 0x3d ? 0 : 1);
 		if(scan == 0x48 && sel > 0) sel--;
 		if(scan == 0x50 && sel < rom_count - 1) sel++;
@@ -468,6 +501,8 @@ select_rom(void)
 		redraw = 1;
 	}
 }
+#undef sel
+#undef top
 
 /* ---- Execution d'une ROM ---- */
 
@@ -641,14 +676,20 @@ main(int argc, char **argv)
 	}
 	for(;;) {
 		int k;
-		if(!scan_roms("*.rom")) {
+		if(!scan_roms()) {
 			Cconws("\033ENo ROM (*.rom) in the current directory.\r\n");
 			Crawcin();
 			restore_screen();
 			return 1;
 		}
 		k = select_rom();
+		if(k == -4) k = 0; /* Backspace : le premier element est ".." hors racine */
 		if(k < 0) break;
+		if(rom_isdir[k]) { /* ouvre le dossier */
+			Dsetpath(rom_names[k]);
+			list_sel = list_top = 0;
+			continue;
+		}
 		if(!run_rom(rom_names[k], 2, (char *[]){"UXN", rom_names[k]})) fail(rom_names[k]);
 		Cconws("\033E\033e");
 	}
